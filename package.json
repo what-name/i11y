@@ -1,0 +1,23 @@
+{
+  "name": "komp",
+  "version": "1.0.0",
+  "description": "AI-Driven Accessibility Auditor for EAA Compliance",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "audit": "node src/index.js",
+    "setup:mac": "npx @guidepup/setup",
+    "setup:win": "npx @guidepup/setup"
+  },
+  "dependencies": {
+    "@axe-core/playwright": "^4.11.0",
+    "@cerebras/cerebras_cloud_sdk": "^1.0.0",
+    "@guidepup/guidepup": "^0.24.0",
+    "@guidepup/playwright": "^0.14.2",
+    "@playwright/test": "^1.57.0",
+    "playwright": "^1.57.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
