@@ -5,7 +5,7 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "audit": "node src/index.js",
+    "audit": "bun src/index.js",
     "setup:mac": "npx @guidepup/setup",
     "setup:win": "npx @guidepup/setup"
   },
