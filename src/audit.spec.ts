@@ -90,6 +90,11 @@ test.describe("Accessibility Audit", () => {
     console.log("🌐 Navigating to page...");
     await page.goto(AUDIT_URL, { waitUntil: "load" });
 
+    // Trigger Guidepup logging with VO-Z command (repeat last spoken phrase)
+    // On German QWERTZ keyboards, use 'y' because VoiceOver commands use US QWERTY physical positions
+    // The physical key where 'z' sits on US keyboards has 'y' printed on German keyboards
+    await voiceOver.press("Control+Option+y");
+
     // Manual focus setup (navigateToWebContent() hangs on macOS Sequoia/Tahoe)
     console.log("⏳ Waiting for page content...");
     await page.locator("body").waitFor();
@@ -100,26 +105,7 @@ test.describe("Accessibility Audit", () => {
     // process that has no external signal we can poll. VoiceOver's accessibility tree
     // building after page focus is outside Playwright's domain - no events to listen to.
     console.log("🔊 Waiting for VoiceOver accessibility tree...");
-    await new Promise(resolve => setTimeout(resolve, 1500));
-
-    // IMPORTANT: We start at the browser/web content level, NOT deep inside the page
-    // This gives the agent a clean, predictable starting point.
-    // The agent will hear something like "web content" and then choose to interact.
-    //
-    // Why this matters: On sites with cookie banners (like otto.de), focus correctly
-    // moves to the dialog. That's GOOD accessibility, not a problem. The agent
-    // should experience and handle this naturally, just like a real blind user.
-    console.log("🎯 Entering web content area...");
-
-    // Clear any stale logs from page load
-    await voiceOver.clearSpokenPhraseLog();
-
-    // Enter web content - this is what a user would do first
-    // After this, we're at the first element in web content (could be cookie banner, main content, etc.)
-    await voiceOver.interact();
-
-    // Small delay to let VO announce the current element
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await new Promise(resolve => setTimeout(resolve, 1000));
 
     // Get initial position for logging
     const initPhrases = await voiceOver.spokenPhraseLog();
@@ -164,20 +150,46 @@ Listen to the first announcement and decide your first action.` }
       console.log(`${"─".repeat(50)}`);
 
       // A. GET WHAT SCREEN READER SAYS
-      const allPhrases = await voiceOver.spokenPhraseLog();
-      const itemText = await voiceOver.itemText();
+      let allPhrases: string[] = [];
+      let itemText = "";
+      try {
+        allPhrases = await voiceOver.spokenPhraseLog();
+        itemText = await voiceOver.itemText() || "";
+      } catch (e) {
+        console.log(`   ⚠️ Could not get VoiceOver state, continuing with empty`);
+      }
       
       // Give LLM ALL phrases from the announcement, not just the last one
       // VoiceOver often announces context in multiple phrases (e.g., "In [area]..." then "[element]...")
       let heard: string;
-      if (allPhrases.length > 0) {
-        // Join all phrases with " | " separator so LLM sees full context
-        heard = allPhrases.join(" | ");
+      let noChangeDetected = false;
+      
+      // Filter out empty strings from phrases - spokenPhraseLog can return [""] 
+      const filteredPhrases = allPhrases.filter(p => p && p.trim() !== "");
+      const currentPhrases = filteredPhrases.join(" | ");
+      
+      // Helper for focus info used in actionable messages
+      const getFocusInfo = () => itemText 
+        ? `Focus is currently on: "${itemText}".`
+        : `Focus position could not be determined.`;
+      
+      if (currentPhrases.length > 0) {
+        // We have actual speech content
+        if (currentPhrases === auditState.previousAnnouncement) {
+          // Same as before - action didn't produce new output
+          noChangeDetected = true;
+          heard = `[No change] Your last action did not produce new VoiceOver output. VoiceOver repeated: "${currentPhrases.slice(0, 100)}${currentPhrases.length > 100 ? '...' : ''}". ${getFocusInfo()} This typically means: (1) the action succeeded silently (e.g., sound effect only), (2) nothing happened (wrong element type or already at boundary), or (3) you pressed a key that had no effect. Continue based on your intent.`;
+        } else {
+          // New content - normal case
+          heard = currentPhrases;
+        }
       } else {
-        heard = itemText || "[silence]";
+        // No speech content at all (empty array or all empty strings)
+        noChangeDetected = true;
+        heard = `[No speech detected] Your last action executed but VoiceOver did not announce anything. ${getFocusInfo()} This typically means: (1) the action succeeded silently (e.g., dialog dismissed with sound effect), (2) nothing happened (wrong element type), or (3) you're on an element with no spoken label. Continue based on your intent and the current focus position.`;
       }
 
-      console.log(`👂 Heard: "${heard.slice(0, 100)}${heard.length > 100 ? "..." : ""}"`);
+      console.log(`👂 Heard: "${heard}"`);
       
       // Debug: Show individual phrases if multiple
       if (allPhrases.length > 1) {
@@ -195,7 +207,8 @@ Listen to the first announcement and decide your first action.` }
       }
 
       // C. DETECT STUCK STATE
-      if (heard === auditState.previousAnnouncement && heard !== "[silence]") {
+      // Use noChangeDetected which already compares raw phrases to previous
+      if (noChangeDetected) {
         auditState.stuckCounter++;
         console.log(`   ⚠️ Stuck counter: ${auditState.stuckCounter}`);
         
@@ -272,24 +285,42 @@ Listen to the first announcement and decide your first action.` }
           }
 
           if (fn.name === "navigate") {
-            actionLog = `navigate(${args.command}${args.key ? `, key="${args.key}"` : ""})`;
+            const voKey = getVoiceOverKeyCombo(args.command, args.key);
+            actionLog = `navigate(${args.command}${args.key ? `, key="${args.key}"` : ""}) [${voKey}]`;
             console.log(`   🎹 Action: ${actionLog}`);
-            
-            await voiceOver.clearSpokenPhraseLog();
+
+            // Clear phrase log before action so we capture fresh announcements
+            try {
+              await voiceOver.clearSpokenPhraseLog();
+            } catch (e) {
+              console.log(`   ⚠️ clearSpokenPhraseLog failed, continuing`);
+            }
+
+            // Execute the navigation command
             await executeNavigateCommand(voiceOver, args.command, args.key);
+
+            // Small delay to let VoiceOver settle and complete its announcement
+            await new Promise(resolve => setTimeout(resolve, 150));
 
             messages.push({
               role: "tool",
               tool_call_id: toolCall.id,
-              content: "Navigation executed. Listen for the next announcement.",
+              content: "Command executed. Listen for the next announcement.",
             });
 
           } else if (fn.name === "type_text") {
             actionLog = `type_text("${args.text}")`;
             console.log(`   ⌨️ Action: ${actionLog}`);
-            
-            await voiceOver.clearSpokenPhraseLog();
-            await voiceOver.type(args.text);
+
+            try {
+              await voiceOver.clearSpokenPhraseLog();
+            } catch (e) { /* ignore */ }
+
+            try {
+              await voiceOver.type(args.text);
+            } catch (e) {
+              console.log(`   ⚠️ type_text may have failed`);
+            }
 
             messages.push({
               role: "tool",
@@ -319,7 +350,7 @@ Listen to the first announcement and decide your first action.` }
 
           } else if (fn.name === "finish_audit") {
             actionLog = "finish_audit()";
-            console.log(`   ✅ Finished: ${args.summary?.slice(0, 80)}...`);
+            console.log(`   ✅ Finished: ${args.summary || "Audit completed"}`);
             
             finished = true;
             finishSummary = args.summary || "Audit completed";
@@ -353,8 +384,8 @@ Listen to the first announcement and decide your first action.` }
       // H. LOG TO FILE
       await appendLogStep(logPath, step, heard, response.reasoning, actionLog);
 
-      // I. UPDATE PREVIOUS ANNOUNCEMENT
-      auditState.previousAnnouncement = heard;
+      // I. UPDATE PREVIOUS ANNOUNCEMENT (use currentPhrases which is already filtered)
+      auditState.previousAnnouncement = currentPhrases;
 
       // Small delay for stability
       await page.waitForTimeout(200);
@@ -399,10 +430,72 @@ Listen to the first announcement and decide your first action.` }
 });
 
 /**
- * Execute a VoiceOver navigation command
+ * Map command names to VoiceOver key combinations for legal/audit proof
+ */
+function getVoiceOverKeyCombo(command: string, key?: string): string {
+  const combos: Record<string, string> = {
+    // Basic navigation
+    "next": "VO+Right Arrow",
+    "previous": "VO+Left Arrow",
+    "act": "VO+Space",
+    "interact": "VO+Shift+Down Arrow",
+    "stopInteracting": "VO+Shift+Up Arrow",
+    // Keyboard commands - jump by element type
+    "findNextHeading": "VO+Command+H",
+    "findPreviousHeading": "VO+Command+Shift+H",
+    "findNextLink": "VO+Command+L",
+    "findPreviousLink": "VO+Command+Shift+L",
+    "findNextVisitedLink": "VO+Command+V",
+    "findNextControl": "VO+Command+J",
+    "findPreviousControl": "VO+Command+Shift+J",
+    "findNextTable": "VO+Command+T",
+    "findNextList": "VO+Command+X",
+    "findNextGraphic": "VO+Command+G",
+    // Element-specific navigation
+    "findNextButton": "B",  // Quick Nav single-key
+    "findPreviousButton": "Shift+B",  // Quick Nav reverse
+    "findNextTextField": "R",  // Quick Nav single-key (R = text field, NOT E)
+    "findNextCheckbox": "VO+Command+J",  // No Quick Nav for checkbox, use form control
+    "findNextRadioGroup": "VO+Command+J",  // No Quick Nav for radio, use form control
+    // "findNextLandmark": "DISABLED",  // No reliable command without Rotor
+    // "findPreviousLandmark": "DISABLED",  // No reliable command without Rotor
+    "findNextFrame": "VO+Command+F",  // Keyboard command
+    // Page navigation
+    "jumpToTop": "VO+Home",
+    "jumpToBottom": "VO+End",
+    // Rotor (commented out - not useful for agent, requires interactive navigation)
+    // "openRotor": "VO+U",
+  };
+  
+  if (command === "press" && key) {
+    return key; // Just the key itself (Tab, Escape, Enter, etc.)
+  }
+  
+  return combos[command] || command;
+}
+
+/**
+ * Execute a VoiceOver navigation command (core implementation)
+ * Supports both keyboard commands and commander commands
+ * Throws error if command doesn't exist on this macOS version
  */
 async function executeNavigateCommand(voiceOver: any, command: string, key?: string): Promise<void> {
+  try {
+    await executeNavigateCommandInner(voiceOver, command, key);
+  } catch (e: any) {
+    // Check if it's a "command doesn't exist" error from VoiceOver
+    if (e?.message?.includes("Command does not exist") || e?.message?.includes("Command failed")) {
+      console.log(`   ⚠️ Command "${command}" not available on this macOS version`);
+      // Don't rethrow - just log and continue
+      return;
+    }
+    throw e; // Rethrow other errors
+  }
+}
+
+async function executeNavigateCommandInner(voiceOver: any, command: string, key?: string): Promise<void> {
   switch (command) {
+    // === BASIC NAVIGATION (built-in methods) ===
     case "next":
       await voiceOver.next();
       break;
@@ -410,39 +503,101 @@ async function executeNavigateCommand(voiceOver: any, command: string, key?: str
       await voiceOver.previous();
       break;
     case "act":
-      await voiceOver.act();
+      // Use capture: "initial" - captures first phrase, doesn't wait for stabilization
+      // This prevents hanging when clicking elements that disappear (e.g., dialog close buttons)
+      await voiceOver.act({ capture: "initial" });
       break;
     case "interact":
-      await voiceOver.interact();
+      // Use capture: "initial" - can hang waiting for stabilization in certain contexts
+      await voiceOver.interact({ capture: "initial" });
       break;
     case "stopInteracting":
-      await voiceOver.stopInteracting();
+      // Use capture: "initial" - can hang waiting for stabilization
+      await voiceOver.stopInteracting({ capture: "initial" });
       break;
     case "press":
       if (key) {
-        await voiceOver.press(key);
+        // Use capture: "initial" - unpredictable effects, may cause elements to disappear
+        await voiceOver.press(key, { capture: "initial" });
       }
       break;
+
+    // === KEYBOARD COMMANDS - Jump by element type ===
     case "findNextHeading":
       await voiceOver.perform(voiceOver.keyboardCommands.findNextHeading);
+      break;
+    case "findPreviousHeading":
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousHeading);
       break;
     case "findNextLink":
       await voiceOver.perform(voiceOver.keyboardCommands.findNextLink);
       break;
-    // NOTE: The following commands don't work on latest macOS (Sequoia/Tahoe)
-    // Keeping for older macOS versions that will be used in production
-    // case "findNextControl":
-    //   await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
-    //   break;
+    case "findPreviousLink":
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousLink);
+      break;
+    case "findNextVisitedLink":
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextVisitedLink);
+      break;
+    case "findNextControl":
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
+      break;
+    case "findPreviousControl":
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousControl);
+      break;
+    case "findNextTable":
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextTable);
+      break;
+    case "findNextList":
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextList);
+      break;
+    case "findNextGraphic":
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextGraphic);
+      break;
+
+    // === ELEMENT-SPECIFIC NAVIGATION ===
+    // Quick Nav single-keys where available (requires Quick Nav enabled: VO+Q)
+    case "findNextButton":
+      await voiceOver.press("b", { capture: "initial" });
+      break;
+    case "findPreviousButton":
+      await voiceOver.press("Shift+b", { capture: "initial" });
+      break;
+    case "findNextTextField":
+      // Quick Nav: R = text field (NOT E)
+      await voiceOver.press("r", { capture: "initial" });
+      break;
+    case "findNextCheckbox":
+      // No Quick Nav for checkbox specifically - use form control (VO+Cmd+J)
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
+      break;
+    case "findNextRadioGroup":
+      // No Quick Nav for radio specifically - use form control (VO+Cmd+J)
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
+      break;
     // case "findNextLandmark":
-    //   await voiceOver.perform(voiceOver.keyboardCommands.findNextLandmark);
+    //   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
     //   break;
-    // case "jumpToTop":
-    //   await voiceOver.perform(voiceOver.keyboardCommands.jumpToLeftEdge);
+    // case "findPreviousLandmark":
+    //   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
     //   break;
-    // case "jumpToBottom":
-    //   await voiceOver.perform(voiceOver.keyboardCommands.jumpToRightEdge);
+    case "findNextFrame":
+      // VO+Cmd+F
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextFrame);
+      break;
+
+    // === PAGE NAVIGATION ===
+    case "jumpToTop":
+      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaTop);
+      break;
+    case "jumpToBottom":
+      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaBottom);
+      break;
+
+    // === ROTOR (commented out - not useful for agent, requires interactive navigation) ===
+    // case "openRotor":
+    //   await voiceOver.perform(voiceOver.keyboardCommands.openWebItemRotor);
     //   break;
+
     default:
       console.log(`   ⚠️ Unknown command: ${command}`);
   }

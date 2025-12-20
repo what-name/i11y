@@ -18,20 +18,42 @@ export const TOOLS = [
           command: {
             type: "string",
             enum: [
+              // === BASIC NAVIGATION ===
               "next",              // Move to next item (VO+Right)
               "previous",          // Move to previous item (VO+Left)
               "act",               // Activate/click current element (VO+Space)
               "interact",          // Enter group/container (VO+Shift+Down)
               "stopInteracting",   // Exit group/container (VO+Shift+Up)
-              "press",             // Press a specific key directly
-              "findNextHeading",   // Jump to next heading (VO+Cmd+H)
-              "findNextLink",      // Jump to next link (VO+Cmd+L)
-              // NOTE: Commented out - don't work on latest macOS (Sequoia/Tahoe)
-              // Uncomment for production Mac Mini running older macOS version
-              // "findNextControl",   // Jump to next form control (VO+Cmd+J)
-              // "findNextLandmark",  // Jump to next landmark
-              // "jumpToTop",         // Jump to top of page
-              // "jumpToBottom",      // Jump to bottom of page
+              "press",             // Press a specific key directly (Tab, Escape, Enter, etc.)
+              
+              // === JUMP BY ELEMENT TYPE (Keyboard Commands) ===
+              "findNextHeading",       // Jump to next heading (VO+Cmd+H)
+              "findPreviousHeading",   // Jump to previous heading (VO+Cmd+Shift+H)
+              "findNextLink",          // Jump to next link (VO+Cmd+L)
+              "findPreviousLink",      // Jump to previous link (VO+Cmd+Shift+L)
+              "findNextVisitedLink",   // Jump to next visited link (VO+Cmd+V)
+              "findNextControl",       // Jump to next form control - buttons, inputs, selects (VO+Cmd+J)
+              "findPreviousControl",   // Jump to previous form control (VO+Cmd+Shift+J)
+              "findNextTable",         // Jump to next table (VO+Cmd+T)
+              "findNextList",          // Jump to next list (VO+Cmd+X)
+              "findNextGraphic",       // Jump to next image (VO+Cmd+G)
+              
+              // === ELEMENT-SPECIFIC NAVIGATION ===
+              "findNextButton",        // Jump to next button (Quick Nav: B)
+              "findPreviousButton",    // Jump to previous button (Quick Nav: Shift+B)
+              "findNextTextField",     // Jump to next text input (Quick Nav: R)
+              "findNextCheckbox",      // Jump to next checkbox (uses findNextControl - VO+Cmd+J)
+              "findNextRadioGroup",    // Jump to next radio group (uses findNextControl - VO+Cmd+J)
+              // "findNextLandmark",   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
+              // "findPreviousLandmark", // DISABLED - no reliable VoiceOver command for landmarks without Rotor
+              "findNextFrame",         // Jump to next iframe (VO+Cmd+F)
+              
+              // === PAGE NAVIGATION ===
+              "jumpToTop",             // Jump to top of page (VO+Home)
+              "jumpToBottom",          // Jump to bottom of page (VO+End)
+              
+              // === ROTOR (commented out - not useful for agent) ===
+              // "openRotor",          // Open VoiceOver rotor (VO+U)
             ],
             description: "The navigation command to execute",
           },
@@ -134,21 +156,41 @@ export const TOOLS = [
 // Export tool names for type checking
 export type ToolName = "navigate" | "type_text" | "report_finding" | "finish_audit";
 
-// Navigation command type
+// Navigation command type - all VoiceOver commands available
 export type NavigateCommand =
+  // Basic navigation
   | "next"
   | "previous"
   | "act"
   | "interact"
   | "stopInteracting"
   | "press"
+  // Jump by element type (keyboard commands)
   | "findNextHeading"
-  | "findNextLink";
-  // Uncomment for production Mac Mini with older macOS:
-  // | "findNextControl"
-  // | "findNextLandmark"
-  // | "jumpToTop"
-  // | "jumpToBottom";
+  | "findPreviousHeading"
+  | "findNextLink"
+  | "findPreviousLink"
+  | "findNextVisitedLink"
+  | "findNextControl"
+  | "findPreviousControl"
+  | "findNextTable"
+  | "findNextList"
+  | "findNextGraphic"
+  // Element-specific navigation
+  | "findNextButton"
+  | "findPreviousButton"
+  | "findNextTextField"
+  | "findNextCheckbox"
+  | "findNextRadioGroup"
+  // | "findNextLandmark"    // DISABLED
+  // | "findPreviousLandmark" // DISABLED
+  | "findNextFrame"
+  // Page navigation
+  | "jumpToTop"
+  | "jumpToBottom"
+  // Rotor (commented out)
+  // | "openRotor"
+  ;
 
 // Self-test when run directly (Bun)
 // @ts-ignore - Bun-specific import.meta.main

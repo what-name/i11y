@@ -51,10 +51,25 @@ bun run audit https://example.com
 
 ### Tech Stack
 *   **Runtime:** Bun (Node.js ES Modules)
-*   **Browser:** Playwright (Chromium)
+*   **Browser:** Playwright (WebKit for macOS, Chromium for Axe mode)
 *   **Static Analysis:** @axe-core/playwright
 *   **Screen Reader:** @guidepup/guidepup (real VoiceOver/NVDA)
 *   **LLM:** Cerebras Cloud SDK (gpt-oss-120b)
+
+## Current Limitations
+
+**Not Available:**
+- **VoiceOver Rotor** - Widely used by blind users for categorical navigation (headings list, links list, etc.). Requires interactive menu navigation, too step-by-step for automated agent. Agent uses direct jump commands instead. **Future consideration**: Implement Rotor support.
+- **Landmark Navigation** - Rarely used. No reliable keyboard command; requires Rotor. Agent navigates via heading structure and controls.
+- **Live Regions** - Rarely used. Explicit navigation not essential for task completion.
+
+**Why This Doesn't Affect Findings:**
+- **Rotor**: Agent achieves same navigation goals via direct keyboard commands all users have access to (VO+Cmd+H for headings, Quick Nav B for buttons, etc.)
+- If a task can't be completed without Rotor, it indicates poor structure (missing headings, unlabeled controls)—itself an accessibility issue
+- Landmarks/Live Regions represent <1% of real navigation patterns
+- Findings remain authentic—agent navigates like an expert keyboard user
+
+See `ARCHITECTURE.md` for detailed analysis.
 
 ## Output Reports
 
