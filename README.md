@@ -58,18 +58,9 @@ bun run audit https://example.com
 
 ## Current Limitations
 
-**Not Available:**
-- **VoiceOver Rotor** - Widely used by blind users for categorical navigation (headings list, links list, etc.). Requires interactive menu navigation, too step-by-step for automated agent. Agent uses direct jump commands instead. **Future consideration**: Implement Rotor support.
-- **Landmark Navigation** - Rarely used. No reliable keyboard command; requires Rotor. Agent navigates via heading structure and controls.
-- **Live Regions** - Rarely used. Explicit navigation not essential for task completion.
+The agent does not use VoiceOver Rotor (requires interactive menu navigation) or landmark-based navigation. Instead, it uses direct keyboard jump commands (`findNextHeading`, `findNextButton`, etc.) that all blind users have access to. If a task requires Rotor to complete, that's itself an accessibility issue indicating poor site structure.
 
-**Why This Doesn't Affect Findings:**
-- **Rotor**: Agent achieves same navigation goals via direct keyboard commands all users have access to (VO+Cmd+H for headings, Quick Nav B for buttons, etc.)
-- If a task can't be completed without Rotor, it indicates poor structure (missing headings, unlabeled controls)—itself an accessibility issue
-- Landmarks/Live Regions represent <1% of real navigation patterns
-- Findings remain authentic—agent navigates like an expert keyboard user
-
-See `ARCHITECTURE.md` for detailed analysis.
+**For detailed analysis of navigation capabilities and testing authenticity, see `ARCHITECTURE.md`.**
 
 ## Output Reports
 
@@ -86,6 +77,7 @@ See `ARCHITECTURE.md` for detailed analysis.
 
 ## Roadmap
 
+**Completed:**
 - [x] Axe Quick-Scan with crawling
 - [x] WCAG categorization (Violations vs Best Practices)
 - [x] Human-readable issue templates (60+ rules)
@@ -94,9 +86,17 @@ See `ARCHITECTURE.md` for detailed analysis.
 - [x] Full internationalization (English, German) with `--lang` flag
 - [x] Goal-directed agent with stuck detection
 - [x] Evidence collection (video, logs, findings)
-- [ ] Fix VoiceOver timing issues on first run
+- [x] VoiceOver timing and initialization (solved Dec 2025)
+- [x] Guidepup queue poisoning fix (solved Dec 2025)
+
+**In Progress:**
+- [ ] Improve agent context awareness after page navigation
+- [ ] Standardize agent navigation patterns
+
+**Future:**
 - [ ] Vision capability for 1.4.10 Reflow, 1.4.11 Non-text Contrast
 - [ ] API/Queue for batch processing
+- [ ] Telegram bot interface
 
 ## macOS Setup (Required for AI Agent)
 
@@ -134,8 +134,8 @@ AUDIT_URL="https://apple.com" MAX_STEPS=30 bun run audit
 | Issue | Solution |
 |-------|----------|
 | Test hangs at "Running 1 test" with blank browser | Kill VoiceOver in Activity Monitor, restart it |
-| Agent hears `[silence]` on first step | Run again - timing issue, usually works on retry |
-| `navigateToWebContent()` hangs | Already worked around in code; ensure AppleScript is enabled |
+| `navigateToWebContent()` hangs | Already worked around in code; ensure AppleScript is enabled in VoiceOver Utility |
+| VoiceOver commands seem slow or unresponsive | Ensure VoiceOver is not in zombie state (check Activity Monitor) |
 
 ## Mac Mini Server Setup
 
@@ -151,8 +151,13 @@ For headless automation on a Mac Mini:
 
 
 
-## Rules and Why
-Strategic Analysis of WCAG 2.1 AA Integration into the European Accessibility Act (EAA): Compliance Roadmap and Regulatory Risk Mitigation
+---
+
+## Legal & Compliance Context
+
+The following section provides comprehensive analysis of the European Accessibility Act (EAA) and WCAG 2.1 AA requirements. This context explains why i11y exists and the business case for accessibility compliance.
+
+### Strategic Analysis of WCAG 2.1 AA Integration into the European Accessibility Act (EAA): Compliance Roadmap and Regulatory Risk Mitigation
 I. Strategic Overview: The Imperative of EAA Compliance and Harmonization
 The European Accessibility Act (EAA), formally known as Directive (EU) 2019/882, represents a fundamental shift in the regulatory landscape for entities operating within the European Union (EU) market. This Directive mandates stringent accessibility standards for a defined set of products and services, compelling both EU and non-EU economic operators that serve EU consumers to overhaul their digital and physical technology infrastructure.
 I.A. Legal Origin and Harmonization Goal: Directive (EU) 2019/882

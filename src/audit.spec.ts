@@ -524,34 +524,34 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
 
     // === KEYBOARD COMMANDS - Jump by element type ===
     case "findNextHeading":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextHeading);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextHeading, { capture: "initial" });
       break;
     case "findPreviousHeading":
-      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousHeading);
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousHeading, { capture: "initial" });
       break;
     case "findNextLink":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextLink);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextLink, { capture: "initial" });
       break;
     case "findPreviousLink":
-      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousLink);
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousLink, { capture: "initial" });
       break;
     case "findNextVisitedLink":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextVisitedLink);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextVisitedLink, { capture: "initial" });
       break;
     case "findNextControl":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl, { capture: "initial" });
       break;
     case "findPreviousControl":
-      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousControl);
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousControl, { capture: "initial" });
       break;
     case "findNextTable":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextTable);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextTable, { capture: "initial" });
       break;
     case "findNextList":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextList);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextList, { capture: "initial" });
       break;
     case "findNextGraphic":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextGraphic);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextGraphic, { capture: "initial" });
       break;
 
     // === ELEMENT-SPECIFIC NAVIGATION ===
@@ -568,11 +568,11 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
       break;
     case "findNextCheckbox":
       // No Quick Nav for checkbox specifically - use form control (VO+Cmd+J)
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl, { capture: "initial" });
       break;
     case "findNextRadioGroup":
       // No Quick Nav for radio specifically - use form control (VO+Cmd+J)
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl, { capture: "initial" });
       break;
     // case "findNextLandmark":
     //   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
@@ -582,15 +582,15 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
     //   break;
     case "findNextFrame":
       // VO+Cmd+F
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextFrame);
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextFrame, { capture: "initial" });
       break;
 
     // === PAGE NAVIGATION ===
     case "jumpToTop":
-      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaTop);
+      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaTop, { capture: "initial" });
       break;
     case "jumpToBottom":
-      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaBottom);
+      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaBottom, { capture: "initial" });
       break;
 
     // === ROTOR (commented out - not useful for agent, requires interactive navigation) ===

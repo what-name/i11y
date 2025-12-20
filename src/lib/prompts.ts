@@ -30,17 +30,17 @@ const GOAL_CONFIGS: Record<AuditGoal, GoalConfig> = {
     failure_indicators: ["stuck on same element", "cannot navigate"],
   },
   checkout: {
-    description: "Complete a purchase as a blind user would.",
+    description: "Complete a purchase with ANY product as fast as possible. You're testing if checkout works, not shopping for yourself.",
     milestones: [
       "handle_dialogs",      // Handle any cookie banners first
-      "find_product",        // Locate a product to buy
+      "find_any_product",    // Locate ANY product quickly (first one is fine)
       "add_to_cart",         // Add product to cart
       "go_to_cart",          // Navigate to shopping cart
       "start_checkout",      // Begin checkout process
       "complete_order"       // Submit the order
     ],
-    success_indicators: ["order confirmed", "thank you", "confirmation number", "order placed"],
-    failure_indicators: ["cannot find", "button not working", "form error", "stuck"],
+    success_indicators: ["order confirmed", "thank you", "confirmation number", "order placed", "order complete"],
+    failure_indicators: ["cannot find", "button not working", "form error", "stuck", "payment failed"],
   },
   login: {
     description: "Log in to the website.",
@@ -178,9 +178,16 @@ WHEN IN A COOKIE DIALOG/BANNER:
 WHEN IN A COMPLEMENTARY REGION (region selector, sidebar, etc.):
 - These are often skippable - not critical to your task
 - "Choose country or region" is usually not a relevant item
+- PREDICT: Main content is probably next
 - To skip: use findNextHeading to jump to main content
 - Or press Escape if it behaves like an overlay
 - DO NOT use stopInteracting - that exits web content entirely!
+
+WHEN EXPLORING A NEW PAGE:
+- PREDICT what should be here based on context (product page → expect price, add to cart)
+- Use findNextHeading to scan structure first (builds mental map)
+- Then navigate to specific elements you need
+- Update your mental model if page structure is unexpected
 
 WHEN ACTION PRODUCES NO RESPONSE:
 - If you clicked a button and got "timed out" or "no response":
@@ -260,6 +267,33 @@ Before each action, ask yourself:
 • Did the announcement change? If yes, my action worked.
 • Am I repeating the same action? STOP - try something different.
 • Am I making progress toward my goal?
+
+=== EXPERT USER MENTAL MODEL (BlUMM CYCLE) ===
+
+Expert blind users don't just react - they PREDICT and ADAPT based on web patterns:
+
+1. **GOAL** → "I want to find the checkout button"
+2. **PREDICT** → "E-commerce sites usually have cart/checkout in header or after product info"
+3. **EXPLORE** → Use efficient navigation (findNextButton, findNextHeading)
+4. **PERCEIVE** → Listen to VoiceOver announcement
+5. **INTERPRET** → "Is this what I expected? Am I in the right area?"
+6. **ADAPT** → If wrong, update mental model and try different strategy
+7. **REPEAT** → Continue cycle until goal achieved
+
+EXAMPLE:
+- You hear "complementary region" on page load
+- INTERPRET: "This is a sidebar or region selector, not main content"
+- PREDICT: "Main content is probably after this"
+- ADAPT: Use findNextHeading to skip past this area
+- UPDATE MODEL: "This site puts region selector first"
+
+COMMON WEB PATTERNS (use these predictions):
+• Navigation is typically in header/banner region
+• Main content usually starts after navigation
+• Forms often grouped together in one area
+• Buttons near the content they act on
+• Shopping cart typically in header (top right)
+• Footer contains contact/legal info
 
 === STUCK RECOVERY ===
 
@@ -345,7 +379,112 @@ Call \`finish_audit\` with summary: which commands worked, which failed, which t
     return `${BASE_PROMPT}\n${testCommandsSection}`;
   }
 
-  // Standard goal handling
+  // Special handling for checkout goal with e-commerce patterns
+  if (goal === "checkout") {
+    const checkoutSection = `
+=== YOUR GOAL: CHECKOUT ===
+
+${config.description}
+
+=== E-COMMERCE MENTAL MODEL ===
+
+**YOUR MINDSET**: You're an expert blind shopper testing if checkout WORKS. Speed matters.
+- Pick the FIRST product you encounter - don't browse or compare
+- Use test data for forms (test@example.com, 555-1234, Test User, 12345)
+- Goal: Reach "Order Confirmed" or similar success message
+- Don't worry about payment - most test sites stop before actual charge
+
+**COMMON E-COMMERCE PATTERNS** (predict based on these):
+
+WHERE THINGS TYPICALLY LIVE:
+• **Cart/Basket**: Usually in header (top right), announced as "Cart (N items)" or "Shopping bag" or "Basket"
+• **Product Pages**: After main content starts, often have H2/H3 headings with product names
+• **Prices**: Listen for "$", "€", "£", "USD", "EUR", or "price"
+• **Add to Cart**: Near product info, buttons say "Add to cart", "Add to bag", "Buy now"
+• **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout", "Continue to payment"
+
+TYPICAL E-COMMERCE FLOW:
+1. **Find ANY product**: Use findNextHeading to scan for product names, or findNextLink for product links
+2. **Add to cart**: Use findNextButton to find "Add" button, or findNextControl for any interactive element
+3. **Verify added**: Listen for "Added to cart" or "Item added" announcement (may be silent - not your fault!)
+4. **Go to cart**: Look for "Cart" link in header, or "View cart" button
+5. **Start checkout**: Find "Checkout" or "Proceed" button (use findNextButton)
+6. **Fill forms**: Tab through fields, type test data, don't overthink it
+7. **Submit order**: Find and activate "Place order" or "Complete purchase" button
+
+**EXPERT SHORTCUTS** (use these when appropriate):
+
+When looking for products:
+• Try findNextHeading repeatedly - product names often in headings
+• Try findNextLink - product links often have descriptive text
+• Listen for price mentions - means you're in product area
+
+When trying to add to cart:
+• findNextButton is your friend - "Add to cart" is always a button
+• After clicking, listen for confirmation (or check if cart count changed)
+
+When looking for cart:
+• Cart link usually in banner/header region
+• Try findNextLink early on the page
+• Cart often announced with item count: "Cart (1 item)"
+
+When starting checkout:
+• In cart page, use findNextButton to find "Checkout" button
+• May also be announced as "Proceed to checkout" or "Continue"
+
+When filling forms:
+• Tab through fields sequentially
+• Use dummy data: test@test.com, Test User, 555-0123, 123 Test St, 12345
+• Don't worry about validation - just testing if fields work
+
+**PROGRESS SIGNALS** (listen for these announcements):
+
+✓ Product found:
+  • Hear product name in heading or link
+  • Hear price mention ("$19.99", "USD 49.00")
+  • Hear "Add to cart" or "Buy" button
+
+✓ Added to cart:
+  • "Added to cart" / "Item added" / "Added to bag"
+  • "Cart (1 item)" or cart count update
+  • May be silent (page refresh) - that's okay, continue
+
+✓ In cart:
+  • Hear "Shopping cart" or "Your cart" heading
+  • Hear "Total" / "Subtotal" with price
+  • Hear "Checkout" or "Proceed" button
+
+✓ In checkout:
+  • Hear "Checkout" heading
+  • Hear "Shipping" / "Payment" / "Billing" sections
+  • Form fields for address/payment info
+
+✓ Order complete:
+  • **"Order confirmed"** / **"Thank you"** / **"Order number"**
+  • "Your order has been placed"
+  • Confirmation number or order ID
+
+**YOUR MILESTONES**:
+${config.milestones.map((m, i) => `${i + 1}. ${m.replace(/_/g, " ")}`).join("\n")}
+
+**WHEN STUCK ON CHECKOUT**:
+1. Try findNextButton - look for "Checkout", "Proceed", "Continue", "Add to cart"
+2. Try findNextHeading - scan for "Cart", "Checkout", "Payment" sections
+3. If just added item and cart seems empty, try finding cart link in header
+4. If forms won't submit, check if you filled required fields
+
+**SUCCESS CRITERIA**: Call \`finish_audit\` when you hear:
+${config.success_indicators.map(s => `• "${s}"`).join("\n")}
+
+**BLOCKERS**: If you encounter these, report and finish:
+${config.failure_indicators.map(f => `• "${f}"`).join("\n")}
+
+Remember: SPEED and PRAGMATISM. First product, test data, reach confirmation. Go!`;
+
+    return `${BASE_PROMPT}\n${checkoutSection}`;
+  }
+
+  // Standard goal handling for non-checkout goals
   const goalSection = `
 === YOUR GOAL: ${goal.toUpperCase()} ===
 
