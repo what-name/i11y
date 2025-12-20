@@ -100,7 +100,7 @@
       "standardsLabel": "Standards",
       "standards": "WCAG 2.1 Level AA (erforderlich für die Einhaltung des EU-Barrierefreiheitsgesetzes)"
     },
-    "footer": "Erstellt von Komp Accessibility Auditor"
+    "footer": "Erstellt von i11y Accessibility Auditor"
   },
   "severity": {
     "critical": "Kritisch",

@@ -21,7 +21,7 @@ async function fetchSitemapFromRobots(baseUrl) {
     const robotsUrl = new URL('/robots.txt', baseUrl).href;
     const response = await fetch(robotsUrl, { 
       signal: AbortSignal.timeout(5000),
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KompBot/1.0)' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; i11yBot/1.0)' }
     });
     
     if (!response.ok) return [];
@@ -53,7 +53,7 @@ async function fetchSitemapUrls(sitemapUrl, limit = 25) {
   try {
     const response = await fetch(sitemapUrl, {
       signal: AbortSignal.timeout(10000),
-      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; KompBot/1.0)' }
+      headers: { 'User-Agent': 'Mozilla/5.0 (compatible; i11yBot/1.0)' }
     });
     
     if (!response.ok) return [];

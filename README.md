@@ -1,8 +1,8 @@
-# Komp - AI-Driven Accessibility Auditor
+# i11y - AI-Driven Accessibility Auditor
 Intelligent Accessibility. International Compliance.
 
 ## Project Overview
-**Komp** is an automated accessibility auditing system with two modes:
+**i11y** is an automated accessibility auditing system with two modes:
 
 1. **Axe Quick-Scan** (`bun run axe <url>`) — Fast static analysis using axe-core, crawls up to 50 pages, generates human-readable reports with WCAG violation categorization. Supports **localized reports** (English, German).
 
@@ -11,7 +11,7 @@ Intelligent Accessibility. International Compliance.
 ## Mission & Motivation
 With the **European Accessibility Act (EAA)** enforceable June 2025, EU digital products must meet **WCAG 2.1 Level AA** (EN 301 549).
 
-| Challenge | Komp Solution |
+| Challenge | i11y Solution |
 |-----------|---------------|
 | Manual audits are slow/expensive | Automated scanning + AI agent |
 | Static tools catch only ~30% | Real screen reader testing |
@@ -37,7 +37,7 @@ bun run audit https://example.com
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│                         KOMP                                │
+│                         i11y                                │
 ├───────────────────────────────┬───────────────────────────────┤
 │     Axe Quick-Scan           │       AI Agent Audit          │
 │     (bun run axe)            │       (bun run audit)         │

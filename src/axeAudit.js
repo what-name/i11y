@@ -1,5 +1,5 @@
 /**
- * KOMP - Axe Quick Scan
+ * i11y - Axe Quick Scan
  * 
  * Fast automated accessibility scan using Axe-core.
  * Crawls site (sitemap + DOM discovery) and generates report.
@@ -61,7 +61,7 @@ function parseArgs(args) {
 
 function showHelp() {
   console.log(`
-KOMP - Axe Quick Scan
+i11y - Axe Quick Scan
 
 Fast automated accessibility scan using Axe-core.
 
@@ -154,7 +154,7 @@ async function main() {
   };
   
   console.log(`
-🔍 KOMP Axe Quick Scan
+🔍 i11y Axe Quick Scan
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Target:     ${startUrl}
 Domain:     ${baseDomain} (+ subdomains)
