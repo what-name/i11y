@@ -94,44 +94,60 @@ test.describe("Accessibility Audit", () => {
     console.log("⏳ Waiting for page content...");
     await page.locator("body").waitFor();
     await page.bringToFront();
-    await page.locator("body").focus();
-    
+
     // Wait for VoiceOver's accessibility tree to build
     // This is NOT the Playwright anti-pattern: we're waiting for an OS-level screen reader
     // process that has no external signal we can poll. VoiceOver's accessibility tree
     // building after page focus is outside Playwright's domain - no events to listen to.
     console.log("🔊 Waiting for VoiceOver accessibility tree...");
-    await new Promise(resolve => setTimeout(resolve, 1000));
-    
-    // Trigger guidepup logging by entering and exiting the web content group
-    // interact() enters the group (captures announcement), stopInteracting() exits it
-    // Net result: back to starting position, but spokenPhraseLog is populated
-    console.log("🎯 Triggering VoiceOver logging...");
-    await voiceOver.interact();        // Enter web content group
-    await voiceOver.stopInteracting(); // Exit back out
-    await voiceOver.stopInteracting(); // Exit back out
-    await voiceOver.stopInteracting(); // Exit back out
-    // await voiceOver.interact();        // Enter web content group again
+    await new Promise(resolve => setTimeout(resolve, 1500));
 
-    
-    // Debug: Log what's in the phrase log now
+    // IMPORTANT: We start at the browser/web content level, NOT deep inside the page
+    // This gives the agent a clean, predictable starting point.
+    // The agent will hear something like "web content" and then choose to interact.
+    //
+    // Why this matters: On sites with cookie banners (like otto.de), focus correctly
+    // moves to the dialog. That's GOOD accessibility, not a problem. The agent
+    // should experience and handle this naturally, just like a real blind user.
+    console.log("🎯 Entering web content area...");
+
+    // Clear any stale logs from page load
+    await voiceOver.clearSpokenPhraseLog();
+
+    // Enter web content - this is what a user would do first
+    // After this, we're at the first element in web content (could be cookie banner, main content, etc.)
+    await voiceOver.interact();
+
+    // Small delay to let VO announce the current element
+    await new Promise(resolve => setTimeout(resolve, 300));
+
+    // Get initial position for logging
     const initPhrases = await voiceOver.spokenPhraseLog();
     const initItemText = await voiceOver.itemText();
-    console.log(`   → spokenPhraseLog has ${initPhrases.length} entries`);
+    console.log(`📍 Initial position:`);
     if (initPhrases.length > 0) {
-      console.log(`   → ALL phrases:`);
       initPhrases.forEach((phrase, i) => {
-        console.log(`      [${i}] "${phrase.slice(0, 80)}${phrase.length > 80 ? '...' : ''}"`);
+        console.log(`   [${i}] "${phrase.slice(0, 100)}${phrase.length > 100 ? '...' : ''}"`);
       });
+    } else {
+      console.log(`   itemText: "${initItemText?.slice(0, 80) || "(empty)"}"`);
     }
-    console.log(`   → itemText: "${initItemText?.slice(0, 60) || "(empty)"}"`);
-    
-    console.log("✅ Starting agent loop");
+
+    console.log("✅ Agent starting - will handle whatever comes first (cookie banner, main content, etc.)");
 
     // Initialize LLM conversation
     const messages: LLMMessage[] = [
       { role: "system", content: buildSystemPrompt(AUDIT_GOAL) },
-      { role: "user", content: `You are now auditing: ${AUDIT_URL}\n\nThis is the target website you will be exploring. You are starting at the beginning of the page. VoiceOver has just entered the web content area.` }
+      { role: "user", content: `Target URL: ${AUDIT_URL}
+
+VoiceOver has just entered the web content area. Your first announcement will tell you where you are.
+
+Remember:
+1. ORIENT FIRST - Determine where you are (cookie banner? navigation? main content?)
+2. HANDLE WHAT'S IN FRONT OF YOU - If it's a cookie banner/dialog, handle it naturally (accept/dismiss)
+3. THEN EXPLORE - Navigate to main content and begin your accessibility assessment
+
+Listen to the first announcement and decide your first action.` }
     ];
 
     // Agent loop state
