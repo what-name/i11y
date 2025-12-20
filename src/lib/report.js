@@ -1,0 +1,690 @@
+/**
+ * Report Generator - JSON and Markdown output
+ * 
+ * Generates human-readable accessibility reports with:
+ * - WCAG 2.1 AA violations (must fix for EU/US compliance)
+ * - Best practice recommendations
+ * - De-duplicated issues by root cause
+ * - Actionable fix instructions
+ */
+
+import fs from 'fs/promises';
+import path from 'path';
+import {
+  ISSUE_TEMPLATES,
+  WCAG_CRITERIA,
+  getTemplate,
+  isWcagViolation,
+  getWcagCriterion,
+  getWcagLevel,
+  categorizeIssue
+} from './issueTemplates.js';
+import { generatePdf } from './pdfGenerator.js';
+import { createTranslator } from './i18n.js';
+
+/**
+ * Aggregate results from all scanned pages
+ * @param {Array} results - Array of scan results from crawler
+ * @returns {object} Aggregated data
+ */
+function aggregateResults(results) {
+  const scanned = results.filter(r => r.status === 'scanned');
+  const errors = results.filter(r => r.status === 'error');
+  
+  // Aggregate violations by rule ID
+  const violationsByRule = new Map();
+  // Aggregate passes by rule ID
+  const passesByRule = new Map();
+  // Aggregate incomplete by rule ID
+  const incompleteByRule = new Map();
+  // Track severity counts
+  const bySeverity = { critical: 0, serious: 0, moderate: 0, minor: 0 };
+  // Track pages with violations
+  let pagesWithViolations = 0;
+  
+  for (const result of scanned) {
+    const axe = result.axeResults;
+    if (!axe) continue;
+    
+    let pageHasViolations = false;
+    
+    // Process violations
+    for (const violation of axe.violations || []) {
+      pageHasViolations = true;
+      const nodeCount = violation.nodes?.length || 0;
+      
+      if (!violationsByRule.has(violation.id)) {
+        violationsByRule.set(violation.id, {
+          id: violation.id,
+          impact: violation.impact,
+          description: violation.description,
+          help: violation.help,
+          helpUrl: violation.helpUrl,
+          tags: violation.tags,
+          count: 0,
+          pagesAffected: new Set(),
+          examples: []
+        });
+      }
+      
+      const entry = violationsByRule.get(violation.id);
+      entry.count += nodeCount;
+      entry.pagesAffected.add(result.url);
+      
+      // Keep first few examples with full node data for detail extraction
+      if (entry.examples.length < 3 && violation.nodes?.length > 0) {
+        const node = violation.nodes[0];
+        entry.examples.push({
+          url: result.url,
+          html: node.html?.slice(0, 200),
+          target: node.target,
+          failureSummary: node.failureSummary,
+          data: node.any?.[0]?.data || node.all?.[0]?.data || null
+        });
+      }
+      
+      // Count severity
+      if (violation.impact && bySeverity.hasOwnProperty(violation.impact)) {
+        bySeverity[violation.impact] += nodeCount;
+      }
+    }
+    
+    if (pageHasViolations) pagesWithViolations++;
+    
+    // Process passes
+    for (const pass of axe.passes || []) {
+      const nodeCount = pass.nodes?.length || 0;
+      
+      if (!passesByRule.has(pass.id)) {
+        passesByRule.set(pass.id, {
+          id: pass.id,
+          description: pass.description,
+          help: pass.help,
+          count: 0,
+          pagesCount: 0
+        });
+      }
+      
+      const entry = passesByRule.get(pass.id);
+      entry.count += nodeCount;
+      entry.pagesCount++;
+    }
+    
+    // Process incomplete
+    for (const incomplete of axe.incomplete || []) {
+      const nodeCount = incomplete.nodes?.length || 0;
+      
+      if (!incompleteByRule.has(incomplete.id)) {
+        incompleteByRule.set(incomplete.id, {
+          id: incomplete.id,
+          description: incomplete.description,
+          help: incomplete.help,
+          count: 0,
+          pagesCount: 0
+        });
+      }
+      
+      const entry = incompleteByRule.get(incomplete.id);
+      entry.count += nodeCount;
+      entry.pagesCount++;
+    }
+  }
+  
+  // Convert Maps to sorted arrays
+  const violations = Array.from(violationsByRule.values())
+    .map(v => ({ ...v, pagesAffected: v.pagesAffected.size }))
+    .sort((a, b) => b.count - a.count);
+  
+  const passes = Array.from(passesByRule.values())
+    .sort((a, b) => b.pagesCount - a.pagesCount);
+  
+  const incomplete = Array.from(incompleteByRule.values())
+    .sort((a, b) => b.count - a.count);
+  
+  return {
+    scanned,
+    errors,
+    violations,
+    passes,
+    incomplete,
+    bySeverity,
+    pagesWithViolations,
+    totalViolations: violations.reduce((sum, v) => sum + v.count, 0),
+    totalPasses: passes.reduce((sum, p) => sum + p.count, 0),
+    totalIncomplete: incomplete.reduce((sum, i) => sum + i.count, 0)
+  };
+}
+
+/**
+ * Extract WCAG criteria from Axe tags
+ * @param {string[]} tags 
+ * @returns {string[]}
+ */
+function extractWcagCriteria(tags) {
+  if (!tags) return [];
+  const criteria = [];
+  for (const t of tags) {
+    // Only match success criterion tags like wcag143, wcag1412
+    // Skip level tags like wcag2a, wcag2aa, wcag21a, wcag21aa
+    const match = t.match(/^wcag(\d)(\d)(\d+)$/);
+    if (match) {
+      criteria.push(`${match[1]}.${match[2]}.${match[3]}`);
+    }
+  }
+  return criteria;
+}
+
+/**
+ * Generate JSON report
+ * @param {object} params
+ * @returns {object} Report JSON structure
+ */
+function generateJsonReport({ target, config, results, stats, duration }) {
+  const agg = aggregateResults(results);
+  
+  return {
+    meta: {
+      tool: 'komp-axe',
+      version: '1.0.0',
+      timestamp: new Date().toISOString(),
+      duration_ms: duration,
+      target,
+      config
+    },
+    summary: {
+      pagesScanned: agg.scanned.length,
+      pagesErrored: agg.errors.length,
+      pagesWithViolations: agg.pagesWithViolations,
+      totalViolations: agg.totalViolations,
+      totalPasses: agg.totalPasses,
+      totalIncomplete: agg.totalIncomplete,
+      bySeverity: agg.bySeverity
+    },
+    crawlStats: stats,
+    topIssues: agg.violations.slice(0, 15).map(v => ({
+      id: v.id,
+      impact: v.impact,
+      description: v.description,
+      help: v.help,
+      helpUrl: v.helpUrl,
+      tags: v.tags,
+      wcag: extractWcagCriteria(v.tags),
+      count: v.count,
+      pagesAffected: v.pagesAffected,
+      examples: v.examples
+    })),
+    verifiedPasses: agg.passes.slice(0, 15).map(p => ({
+      id: p.id,
+      description: p.description,
+      count: p.count,
+      pagesVerified: p.pagesCount
+    })),
+    couldNotAssess: agg.incomplete.slice(0, 10).map(i => ({
+      id: i.id,
+      description: i.description,
+      count: i.count,
+      pagesAffected: i.pagesCount
+    })),
+    beyondStaticAnalysis: {
+      summary: 'These items require real interaction testing with assistive technology.',
+      totalElements: agg.incomplete.reduce((sum, i) => sum + i.count, 0),
+      items: agg.incomplete.slice(0, 10).map(i => {
+        const reasons = {
+          'color-contrast': {
+            whyNotStatic: 'Background images, gradients, or overlays prevent automated contrast calculation. Component states (hover, focus, disabled) require real interaction.',
+            whatToTest: 'Contrast in all component states, text over images/gradients, non-text contrast for controls.',
+            risk: 'Low-vision users may not be able to read or identify interactive elements.'
+          },
+          'link-in-text-block': {
+            whyNotStatic: 'Determining if links are visually distinguishable requires evaluating color, underline, and focus states in context.',
+            whatToTest: 'Link visibility without relying on color alone, focus and hover states.',
+            risk: 'Users with color vision deficiency may not identify links within text.'
+          }
+        };
+        const info = reasons[i.id] || {
+          whyNotStatic: 'This check requires human judgment or real assistive technology interaction to verify.',
+          whatToTest: 'Verify with screen reader and keyboard navigation.',
+          risk: 'May create barriers for users of assistive technology.'
+        };
+        return {
+          id: i.id,
+          title: getTemplate(i.id)?.title || i.help || i.id,
+          count: i.count,
+          pagesAffected: i.pagesCount,
+          ...info
+        };
+      }),
+      realTestingCovers: [
+        { area: 'keyboard_navigation', description: 'All controls reachable, logical tab order, no focus traps' },
+        { area: 'screen_reader_announcements', description: 'Buttons, inputs, and dynamic updates announced correctly' },
+        { area: 'form_error_handling', description: 'Errors announced, recovery path clear' },
+        { area: 'focus_visibility', description: 'Current focus always visible and follows logical order' },
+        { area: 'dynamic_content', description: 'Notifications, state changes announced to assistive technology' }
+      ]
+    },
+    pages: results.map(r => ({
+      url: r.url,
+      status: r.status,
+      error: r.error,
+      violations: r.axeResults?.violations?.length || 0,
+      passes: r.axeResults?.passes?.length || 0,
+      incomplete: r.axeResults?.incomplete?.length || 0,
+      cookieBanner: r.cookieBanner,
+      timing: r.timing
+    })),
+    errors: agg.errors.map(e => ({
+      url: e.url,
+      error: e.error
+    }))
+  };
+}
+
+/**
+ * Categorize issues into WCAG violations vs best practices
+ * @param {Array} violations - Aggregated violations
+ * @returns {object} Categorized issues
+ */
+function categorizeIssues(violations) {
+  const wcagViolations = [];
+  const bestPractices = [];
+  
+  for (const v of violations) {
+    const isViolation = isWcagViolation(v.tags);
+    const template = getTemplate(v.id);
+    const wcagCriterion = getWcagCriterion(v.tags);
+    const wcagLevel = getWcagLevel(v.tags);
+    const wcagInfo = wcagCriterion ? WCAG_CRITERIA[wcagCriterion] : null;
+    
+    const enriched = {
+      ...v,
+      template,
+      wcagCriterion,
+      wcagLevel,
+      wcagInfo,
+      isViolation,
+      // Use template title if available, fallback to axe help
+      title: template?.title || v.help,
+      what: template?.what || v.description,
+      why: template?.why || null,
+      fix: template?.fix || null,
+      category: template?.category || 'Other'
+    };
+    
+    if (isViolation) {
+      wcagViolations.push(enriched);
+    } else {
+      bestPractices.push(enriched);
+    }
+  }
+  
+  // Sort by impact then count
+  const impactOrder = { critical: 0, serious: 1, moderate: 2, minor: 3 };
+  const sortByImpact = (a, b) => {
+    const impactDiff = (impactOrder[a.impact] || 4) - (impactOrder[b.impact] || 4);
+    if (impactDiff !== 0) return impactDiff;
+    return b.count - a.count;
+  };
+  
+  wcagViolations.sort(sortByImpact);
+  bestPractices.sort(sortByImpact);
+  
+  return { wcagViolations, bestPractices };
+}
+
+/**
+ * Extract specific details from axe node data (e.g., contrast ratios)
+ * @param {object} issue - The issue with examples
+ * @returns {string|null} Extracted detail string
+ */
+function extractIssueDetails(issue) {
+  const template = getTemplate(issue.id);
+  if (!template?.extractDetails || !issue.examples?.length) return null;
+  
+  // Try to extract from first example
+  const example = issue.examples[0];
+  try {
+    return template.extractDetails(example);
+  } catch {
+    return null;
+  }
+}
+
+function formatInlineCode(str) {
+  if (!str) return str;
+
+  return String(str)
+    .replace(/<[^>\n]+>/g, m => `\`${m}\``)
+    .replace(/\brole="[^"]+"/g, m => `\`${m}\``)
+    .replace(/\balt="[^"]*"/g, m => `\`${m}\``)
+    .replace(/\baria-[a-z0-9-]+="[^"]*"/gi, m => `\`${m}\``);
+}
+
+function formatMdTableCell(str) {
+  return String(str).replace(/\|/g, '\\|');
+}
+
+/**
+ * Format a page list for display (truncated)
+ * @param {Set|Array} pages - Pages affected
+ * @param {number} max - Max to show
+ * @returns {string}
+ */
+function formatPageList(pages, max = 3) {
+  const arr = Array.isArray(pages) ? pages : Array.from(pages);
+  const shown = arr.slice(0, max);
+  const paths = shown.map(url => {
+    try {
+      const u = new URL(url);
+      return `\`${u.pathname || '/'}\``;
+    } catch {
+      return `\`${url}\``;
+    }
+  });
+  
+  if (arr.length > max) {
+    return paths.join(', ') + `, +${arr.length - max} more`;
+  }
+  return paths.join(', ');
+}
+
+/**
+ * Generate improved Markdown report with WCAG categorization
+ * @param {object} jsonReport - The JSON report data
+ * @param {function} t - Translation function
+ * @returns {string} Markdown content
+ */
+function generateMarkdownReport(jsonReport, t) {
+  const { meta, summary, topIssues, verifiedPasses, couldNotAssess, pages, errors, crawlStats } = jsonReport;
+  
+  const domain = new URL(meta.target).hostname;
+  const dateLocale = t('meta.locale') === 'de' ? 'de-DE' : 'en-US';
+  const date = new Date(meta.timestamp).toLocaleString(dateLocale, {
+    dateStyle: 'long',
+    timeStyle: 'short'
+  });
+  const duration = Math.round(meta.duration_ms / 1000);
+  const minutes = Math.floor(duration / 60);
+  const seconds = duration % 60;
+  const durationStr = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds}s`;
+  
+  // Categorize issues
+  const { wcagViolations, bestPractices } = categorizeIssues(topIssues);
+  
+  // Count violations vs recommendations
+  const violationCount = wcagViolations.reduce((sum, v) => sum + v.count, 0);
+  const bpCount = bestPractices.reduce((sum, v) => sum + v.count, 0);
+  const uniqueViolations = wcagViolations.length;
+  const uniqueBP = bestPractices.length;
+  
+  let md = `# Accessibility Audit Report: ${domain}
+
+**Scanned:** ${date}  
+**Pages Analyzed:** ${summary.pagesScanned}
+
+---
+
+## Executive Summary
+
+We scanned **${summary.pagesScanned} pages** on ${domain}.
+
+| Category | Unique Issues | Total Instances |
+|----------|---------------|------------------|
+| 🚨 **WCAG 2.1 AA Violations** | ${uniqueViolations} | ${violationCount} |
+| 💡 **Best Practice Recommendations** | ${uniqueBP} | ${bpCount} |
+
+`;
+
+  // Compliance statement
+  if (uniqueViolations === 0) {
+    md += `✅ **No WCAG 2.1 AA violations detected.** This site passes automated accessibility checks.\n\n`;
+  } else {
+    md += `⚠️ **${uniqueViolations} types of WCAG violations found.** These must be fixed for EU/US accessibility law compliance.\n\n`;
+  }
+
+  // WCAG Violations Section
+  if (wcagViolations.length > 0) {
+    md += `---
+
+## 🚨 WCAG 2.1 AA Violations (Must Fix)
+
+These issues violate Web Content Accessibility Guidelines and may expose your organization to legal risk under the European Accessibility Act (EAA) and ADA.
+
+`;
+    
+    wcagViolations.forEach((issue, i) => {
+      const impactEmoji = {
+        critical: '🔴 Critical',
+        serious: '🟠 Serious',
+        moderate: '🟡 Moderate',
+        minor: '⚪ Minor'
+      }[issue.impact] || '⚪ Minor';
+      
+      const wcagRef = issue.wcagCriterion 
+        ? `WCAG ${issue.wcagCriterion}` + (issue.wcagInfo ? ` (${issue.wcagInfo.title})` : '')
+        : 'WCAG';
+      
+      md += `### ${i + 1}. ${issue.title}
+
+**${impactEmoji}** · ${wcagRef} · Affects **${issue.pagesAffected} pages**
+
+`;
+      
+      // What's wrong
+      if (issue.what) {
+        md += `**What's wrong:** ${formatInlineCode(issue.what)}\n\n`;
+      }
+      
+      // Why it matters
+      if (issue.why) {
+        md += `**Why it matters:** ${formatInlineCode(issue.why)}\n\n`;
+      }
+      
+      // Specific details (e.g., contrast ratios)
+      const details = extractIssueDetails(issue);
+      if (details) {
+        md += `**Details:** ${details}\n\n`;
+      }
+      
+      // How to fix
+      if (issue.fix) {
+        md += `**How to fix:** ${formatInlineCode(issue.fix)}\n\n`;
+      }
+      
+      // Affected pages
+      if (issue.examples?.length > 0) {
+        const pageUrls = issue.examples.map(e => e.url);
+        md += `**Found on:** ${formatPageList(pageUrls)}\n\n`;
+      }
+      
+      if (issue.helpUrl) {
+        md += `[📖 Learn more](${issue.helpUrl})\n\n`;
+      }
+      
+      md += `---\n\n`;
+    });
+  }
+
+  // Best Practices Section
+  if (bestPractices.length > 0) {
+    md += `## 💡 Recommendations (Best Practices)
+
+These are not WCAG violations but are recommended for optimal accessibility.
+
+`;
+    
+    bestPractices.slice(0, 10).forEach((issue, i) => {
+      md += `### ${i + 1}. ${issue.title}
+
+**Affects ${issue.pagesAffected} pages** · ${issue.count} instances\n\n`;
+      
+      if (issue.what) {
+        md += `${formatInlineCode(issue.what)}`;
+        if (issue.why) md += ` ${formatInlineCode(issue.why)}`;
+        md += `\n\n`;
+      } else {
+        md += `${formatInlineCode(issue.description)}\n\n`;
+      }
+      
+      if (issue.fix) {
+        md += `**Recommendation:** ${formatInlineCode(issue.fix)}\n\n`;
+      }
+    });
+    
+    md += `---\n\n`;
+  }
+
+  // What's Working Well
+  if (verifiedPasses.length > 0) {
+    md += `## ✅ What's Working Well
+
+These accessibility features were verified as correctly implemented across all scanned pages:
+
+`;
+    
+    // Group passes by category
+    const goodItems = verifiedPasses.slice(0, 10).map(pass => {
+      const template = getTemplate(pass.id);
+      return template?.title || pass.description;
+    });
+    
+    goodItems.forEach(item => {
+      md += `- ${item}\n`;
+    });
+    
+    md += `\n---\n\n`;
+  }
+
+  // Beyond Static Analysis Section
+  if (couldNotAssess.length > 0) {
+    const totalIncompleteElements = couldNotAssess.reduce((sum, i) => sum + i.count, 0);
+    
+    md += `## ⚠️ Beyond Static Analysis
+
+Automated tools analyze code patterns and can verify approximately 30-40% of WCAG 2.1 AA requirements. The following items require **real interaction testing**—navigating with keyboard and verifying behavior with assistive technology.
+
+`;
+
+    // Table of incomplete items with reasons
+    md += `| Issue | Elements | Pages | Why Static Analysis Cannot Verify |\n`;
+    md += `|-------|----------|-------|-----------------------------------|\n`;
+    
+    const incompleteReasons = {
+      'color-contrast': 'Background images, gradients, or overlays prevent automated calculation. Component states require interaction.',
+      'link-in-text-block': 'Visual distinguishability requires evaluating color, underline, and focus states in context.',
+      'aria-allowed-role': 'Role appropriateness depends on surrounding context and intended interaction pattern.',
+      'default': 'Requires human judgment or assistive technology interaction to verify.'
+    };
+    
+    couldNotAssess.slice(0, 6).forEach(item => {
+      const template = getTemplate(item.id);
+      const title = template?.title || item.id;
+      const reason = incompleteReasons[item.id] || incompleteReasons.default;
+      md += `| ${title} | ${item.count} | ${item.pagesAffected} | ${reason} |\n`;
+    });
+    
+    md += `\n### What Real Interaction Testing Verifies\n\n`;
+    md += `| Test Area | What Is Checked |\n`;
+    md += `|-----------|-----------------|\n`;
+    md += `| Keyboard Navigation | All controls reachable, logical tab order, no focus traps |\n`;
+    md += `| Screen Reader Announcements | Buttons, inputs, and dynamic updates announced correctly |\n`;
+    md += `| Form Error Handling | Errors announced, recovery path clear |\n`;
+    md += `| Focus Visibility | Current focus always visible and follows logical order |\n`;
+    md += `| Dynamic Content | Notifications, state changes announced to assistive technology |\n`;
+    
+    md += `\nThese items can be verified through real interaction testing using assistive technology.\n\n`;
+    md += `---\n\n`;
+  }
+
+  // Pages Summary (collapsed)
+  md += `## Pages Scanned (${pages.length})
+
+<details>\n<summary>Click to expand full page list</summary>\n\n`;
+  
+  md += `| Page | Issues | Status |\n|------|--------|--------|\n`;
+  
+  pages.forEach(p => {
+    const statusIcon = p.status === 'scanned' ? '✅' : '❌';
+    const violationCount = p.status === 'scanned' ? p.violations : '—';
+    const pagePath = (() => {
+      try {
+        return new URL(p.url).pathname || '/';
+      } catch {
+        return p.url;
+      }
+    })();
+    md += `| \`${formatMdTableCell(pagePath)}\` | ${violationCount} | ${statusIcon} |\n`;
+  });
+  
+  md += `\n</details>\n`;
+
+  // Errors section (if any)
+  if (errors.length > 0) {
+    md += `\n### Pages That Could Not Be Scanned\n\n`;
+    errors.forEach(e => {
+      md += `- **${e.url}** — ${e.error}\n`;
+    });
+  }
+
+  // Methodology
+  md += `\n---\n\n## About This Report\n\n**Methodology:**\n- Automated scan using Axe-core 4.11\n- ${summary.pagesScanned} pages scanned via sitemap and DOM link discovery\n- Cookie banners dismissed where possible before scanning\n\n**Limitations:**\n- Automated tools detect ~30-40% of accessibility issues\n- Real interaction testing with assistive technology is required for full compliance\n- Dynamic content loaded after initial page load may not be assessed\n\n**Standards:** WCAG 2.1 Level AA (required for EU Accessibility Act compliance)\n\n---\n\n*Generated by [Komp Accessibility Auditor](https://github.com/what-name/i11y)*\n`;
+
+  return md;
+}
+
+/**
+ * Write reports to evidence folder
+ * @param {object} params
+ * @param {string} params.evidencePath - Path to evidence folder
+ * @param {string} params.target - Target URL
+ * @param {object} params.config - Configuration used
+ * @param {Array} params.results - Scan results
+ * @param {object} params.stats - Crawl stats
+ * @param {number} params.duration - Duration in ms
+ */
+export async function writeReports({ evidencePath, target, config, results, stats, duration }) {
+  const locale = config.lang || 'en';
+  const t = createTranslator(locale);
+  // Ensure directories exist
+  await fs.mkdir(evidencePath, { recursive: true });
+  await fs.mkdir(path.join(evidencePath, 'raw'), { recursive: true });
+  
+  // Generate JSON report
+  const jsonReport = generateJsonReport({ target, config, results, stats, duration });
+  
+  // Write JSON report
+  await fs.writeFile(
+    path.join(evidencePath, 'report.json'),
+    JSON.stringify(jsonReport, null, 2)
+  );
+  
+  // Generate and write Markdown report
+  const mdReport = generateMarkdownReport(jsonReport, t);
+  await fs.writeFile(
+    path.join(evidencePath, 'report.md'),
+    mdReport
+  );
+  
+  // Write raw page data as JSONL
+  const rawLines = results.map(r => JSON.stringify({
+    url: r.url,
+    status: r.status,
+    error: r.error,
+    cookieBanner: r.cookieBanner,
+    timing: r.timing,
+    axeResults: r.axeResults
+  }));
+  
+  await fs.writeFile(
+    path.join(evidencePath, 'raw', 'pages.jsonl'),
+    rawLines.join('\n')
+  );
+  
+  // Generate PDF report
+  try {
+    await generatePdf(jsonReport, path.join(evidencePath, 'report.pdf'), null, locale);
+  } catch (err) {
+    console.warn('⚠️ PDF generation failed:', err.message);
+  }
+  
+  return { jsonReport, mdReport };
+}

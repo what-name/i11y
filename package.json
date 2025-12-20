@@ -5,7 +5,9 @@
   "type": "module",
   "main": "src/index.js",
   "scripts": {
-    "audit": "bun src/index.js",
+    "audit": "playwright test audit.spec.ts --project=webkit",
+    "audit:legacy": "bun src/index.js",
+    "axe": "bun src/axeAudit.js",
     "setup:mac": "npx @guidepup/setup",
     "setup:win": "npx @guidepup/setup"
   },
@@ -15,6 +17,7 @@
     "@guidepup/guidepup": "^0.24.0",
     "@guidepup/playwright": "^0.14.2",
     "@playwright/test": "^1.57.0",
+    "dotenv": "^17.2.3",
     "playwright": "^1.57.0"
   },
   "engines": {

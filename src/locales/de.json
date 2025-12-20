@@ -1,0 +1,642 @@
+{
+  "meta": {
+    "locale": "de",
+    "name": "Deutsch",
+    "direction": "ltr"
+  },
+  "report": {
+    "title": "Barrierefreiheits-Prüfbericht",
+    "scanned": "Geprüft",
+    "pagesAnalyzed": "Analysierte Seiten",
+    "duration": "Dauer",
+    "executiveSummary": "Zusammenfassung",
+    "weScanned": "Wir haben **{count} Seiten** auf {domain} geprüft.",
+    "category": "Kategorie",
+    "uniqueIssues": "Problemarten",
+    "totalInstances": "Gesamtvorkommen",
+    "wcagViolations": "WCAG 2.1 AA Verstöße",
+    "bestPractices": "Best-Practice-Empfehlungen",
+    "noViolations": "Keine WCAG 2.1 AA Verstöße gefunden. Diese Website besteht die automatisierten Barrierefreiheitsprüfungen.",
+    "violationsFound": "{count} Arten von WCAG-Verstößen gefunden. Diese müssen für die Einhaltung des EU-Barrierefreiheitsgesetzes behoben werden.",
+    "violationsSection": {
+      "title": "WCAG 2.1 AA Verstöße (Muss behoben werden)",
+      "intro": "Diese Probleme verstoßen gegen die Web Content Accessibility Guidelines und können Ihr Unternehmen rechtlichen Risiken gemäß dem European Accessibility Act (EAA) aussetzen.",
+      "whatsWrong": "Problem",
+      "whyItMatters": "Warum es wichtig ist",
+      "details": "Details",
+      "howToFix": "Behebung",
+      "foundOn": "Gefunden auf",
+      "learnMore": "Mehr erfahren",
+      "affects": "Betrifft **{count} Seiten**",
+      "exampleFrom": "Beispiel von",
+      "selector": "Selektor",
+      "pagesInstances": "{pages} Seiten · {count} Vorkommen"
+    },
+    "recommendationsSection": {
+      "title": "Empfehlungen (Best Practices)",
+      "intro": "Diese sind keine WCAG-Verstöße, werden aber für optimale Barrierefreiheit empfohlen.",
+      "recommendation": "Empfehlung",
+      "affects": "Betrifft {pages} Seiten",
+      "instances": "{count} Vorkommen",
+      "pagesInstances": "{pages} Seiten · {count} Vorkommen"
+    },
+    "passesSection": {
+      "title": "Was gut funktioniert",
+      "intro": "Diese Barrierefreiheitsfunktionen wurden auf allen geprüften Seiten als korrekt implementiert verifiziert:"
+    },
+    "beyondStaticAnalysis": {
+      "title": "Nicht in diesem Bericht enthalten",
+      "intro": "Dieser automatisierte Scan deckt etwa 30-40% der WCAG 2.1 AA Anforderungen ab. **Die folgenden Bereiche erfordern manuelle Tests mit assistiven Technologien und erfordern interaktive Tests mit assistiven Technologien.**",
+      "pendingVerification": "Erfordert manuelle Prüfung",
+      "tableHeaders": {
+        "issue": "Problem",
+        "count": "Elemente",
+        "pages": "Seiten",
+        "reason": "Warum statische Analyse nicht verifizieren kann"
+      },
+      "reasons": {
+        "color-contrast": "Hintergrundbilder, Farbverläufe oder Overlays verhindern die automatische Kontrastberechnung.",
+        "link-in-text-block": "Visuelle Unterscheidbarkeit erfordert Bewertung von Farbe, Unterstreichung und Fokuszuständen.",
+        "aria-allowed-role": "Rollenzulässigkeit hängt vom umgebenden Kontext und beabsichtigten Interaktionsmuster ab.",
+        "default": "Erfordert menschliche Beurteilung oder Interaktion mit assistiven Technologien."
+      },
+      "whatRealTestingCovers": {
+        "title": "Was interaktive Tests abdecken",
+        "items": [
+          "Tastaturnavigation — alle Steuerelemente erreichbar, logische Tab-Reihenfolge, keine Fokusfallen",
+          "Screenreader-Ansagen — Schaltflächen, Eingabefelder und dynamische Updates korrekt angesagt",
+          "Formular-Fehlerbehandlung — Fehler angesagt, Korrekturweg klar",
+          "Fokus-Sichtbarkeit — aktueller Fokus immer sichtbar und logisch",
+          "Dynamische Inhalte — Benachrichtigungen, Warenkorb-Updates, Statusänderungen angesagt"
+        ]
+      },
+      "nextStep": "Führen Sie interaktive Screenreader-Tests (z. B. mit dem VoiceOver-Agenten von i11y oder manuellen AT-Tests) durch, um diese Bereiche zu prüfen."
+    },
+    "pagesSection": {
+      "title": "Geprüfte Seiten",
+      "expand": "Klicken zum Erweitern der vollständigen Seitenliste",
+      "tableHeaders": {
+        "page": "Seite",
+        "issues": "Probleme",
+        "status": "Status"
+      },
+      "couldNotScan": "Seiten, die nicht geprüft werden konnten",
+      "showingFirst": "Zeige erste {shown} von {total} Seiten."
+    },
+    "methodology": {
+      "title": "Über diesen Bericht",
+      "methodologyLabel": "Methodik",
+      "items": [
+        "Automatisierter Scan mit Axe-core {version}",
+        "{pages} Seiten über Sitemap und DOM-Link-Erkennung gescannt",
+        "Cookie-Banner wurden vor dem Scannen nach Möglichkeit geschlossen"
+      ],
+      "limitationsLabel": "Einschränkungen",
+      "limitations": [
+        "Automatisierte Tools erkennen etwa 30-40% der Barrierefreiheitsprobleme",
+        "Echte Interaktionstests mit assistiven Technologien sind für vollständige Compliance-Verifizierung erforderlich",
+        "Dynamische Inhalte, die nach dem ersten Seitenaufruf geladen werden, wurden möglicherweise nicht erfasst"
+      ],
+      "standardsLabel": "Standards",
+      "standards": "WCAG 2.1 Level AA (erforderlich für die Einhaltung des EU-Barrierefreiheitsgesetzes)"
+    },
+    "footer": "Erstellt von Komp Accessibility Auditor"
+  },
+  "severity": {
+    "critical": "Kritisch",
+    "serious": "Schwerwiegend",
+    "moderate": "Mittel",
+    "minor": "Gering"
+  },
+  "status": {
+    "scanned": "Geprüft",
+    "error": "Fehler"
+  },
+  "rules": {
+    "image-alt": {
+      "title": "Bilder ohne Alt-Text",
+      "what": "Bilder auf Ihrer Website haben keine alternative Textbeschreibung.",
+      "why": "Screenreader-Nutzer können nicht verstehen, was diese Bilder zeigen. Suchmaschinen verlassen sich ebenfalls auf Alt-Text.",
+      "fix": "Fügen Sie beschreibende alt-Attribute zu allen <img>-Elementen hinzu. Verwenden Sie alt=\"\" für dekorative Bilder."
+    },
+    "area-alt": {
+      "title": "Image-Map-Bereiche ohne Alt-Text",
+      "what": "Klickbare Bereiche in Image-Maps haben keine alternative Textbeschreibung.",
+      "why": "Screenreader-Nutzer können Image-Maps nicht navigieren ohne Textbeschreibungen für jeden Bereich.",
+      "fix": "Fügen Sie alt-Attribute zu allen <area>-Elementen hinzu, die beschreiben, wohin jeder Link führt."
+    },
+    "input-image-alt": {
+      "title": "Bild-Buttons ohne Alt-Text",
+      "what": "Bild-Submit-Buttons (<input type=\"image\">) haben keine alternative Textbeschreibung.",
+      "why": "Screenreader-Nutzer wissen nicht, welche Aktion der Button ausführt.",
+      "fix": "Fügen Sie ein alt-Attribut hinzu, das die Button-Aktion beschreibt, z.B. alt=\"Formular absenden\"."
+    },
+    "object-alt": {
+      "title": "Eingebettete Objekte ohne Alt-Text",
+      "what": "<object>-Elemente haben keine alternative Textbeschreibung.",
+      "why": "Nutzer, die den eingebetteten Inhalt nicht sehen können, haben keinen Fallback.",
+      "fix": "Fügen Sie alternativen Textinhalt innerhalb des <object>-Elements hinzu."
+    },
+    "role-img-alt": {
+      "title": "Elemente mit role=\"img\" ohne Alt-Text",
+      "what": "Als Bilder markierte Elemente (role=\"img\") haben keinen zugänglichen Namen.",
+      "why": "Screenreader kündigen diese als Bilder an, können sie aber nicht beschreiben.",
+      "fix": "Fügen Sie aria-label oder aria-labelledby zu Elementen mit role=\"img\" hinzu."
+    },
+    "svg-img-alt": {
+      "title": "SVG-Bilder ohne Alt-Text",
+      "what": "SVG-Elemente, die als Bilder verwendet werden, haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können nicht verstehen, was das SVG darstellt.",
+      "fix": "Fügen Sie ein <title>-Element innerhalb des SVG hinzu oder verwenden Sie aria-label."
+    },
+    "video-caption": {
+      "title": "Videos ohne Untertitel",
+      "what": "Video-Elemente haben möglicherweise keine Untertitel.",
+      "why": "Gehörlose und schwerhörige Nutzer können Audio-Inhalte nicht wahrnehmen.",
+      "fix": "Fügen Sie <track kind=\"captions\"> zu Video-Elementen mit synchronisierten Untertiteln hinzu."
+    },
+    "aria-required-children": {
+      "title": "ARIA-Elemente ohne erforderliche Kindelemente",
+      "what": "Elemente mit ARIA-Rollen fehlen erforderliche Kindelemente.",
+      "why": "Screenreader erwarten spezifische Eltern-Kind-Beziehungen. Falsche Struktur unterbricht die Navigation.",
+      "fix": "Stellen Sie sicher, dass ARIA-Container korrekte Kind-Rollen haben."
+    },
+    "aria-required-parent": {
+      "title": "ARIA-Elemente ohne erforderliches Elternelement",
+      "what": "Elemente mit ARIA-Rollen befinden sich nicht innerhalb erforderlicher Elterncontainer.",
+      "why": "Screenreader können den Kontext ohne korrekte Eltern-Kind-Beziehungen nicht bestimmen.",
+      "fix": "Umschließen Sie ARIA-Elemente mit korrekten Elterncontainern."
+    },
+    "list": {
+      "title": "Ungültige Listenstruktur",
+      "what": "<ul>- oder <ol>-Elemente enthalten Nicht-Listen-Inhalt.",
+      "why": "Screenreader kündigen Listenelementanzahlen an. Ungültige Struktur verursacht falsche Ansagen.",
+      "fix": "Verwenden Sie nur <li>-Elemente als direkte Kinder von <ul> oder <ol>."
+    },
+    "listitem": {
+      "title": "Listenelemente außerhalb einer Liste",
+      "what": "<li>-Elemente befinden sich nicht innerhalb von <ul>- oder <ol>-Containern.",
+      "why": "Screenreader können diese ohne korrekten Container nicht als Listenelemente ankündigen.",
+      "fix": "Umschließen Sie <li>-Elemente mit <ul>- oder <ol>-Containern."
+    },
+    "definition-list": {
+      "title": "Ungültige Definitionslistenstruktur",
+      "what": "<dl>-Elemente haben eine ungültige Struktur.",
+      "why": "Screenreader können Definitionslisten-Beziehungen nicht korrekt ankündigen.",
+      "fix": "Verwenden Sie nur <dt>- und <dd>-Elemente als direkte Kinder von <dl>."
+    },
+    "dlitem": {
+      "title": "Definitionselemente außerhalb einer Liste",
+      "what": "<dt>- oder <dd>-Elemente befinden sich nicht innerhalb von <dl>-Containern.",
+      "why": "Screenreader können Begriff-Definition-Beziehungen ohne korrekten Container nicht ankündigen.",
+      "fix": "Umschließen Sie <dt>- und <dd>-Elemente mit einem <dl>-Container."
+    },
+    "td-headers-attr": {
+      "title": "Ungültige Tabellenzellen-Header",
+      "what": "Tabellenzellen referenzieren Header, die nicht existieren.",
+      "why": "Screenreader können Datenzellen nicht mit ihren Headern verknüpfen.",
+      "fix": "Stellen Sie sicher, dass headers-Attributwerte mit tatsächlichen <th>-Element-IDs übereinstimmen."
+    },
+    "th-has-data-cells": {
+      "title": "Tabellen-Header ohne Daten",
+      "what": "Tabellen-Header (<th>) beschreiben keine Datenzellen.",
+      "why": "Verwaiste Header verwirren die Screenreader-Navigation.",
+      "fix": "Entfernen Sie leere Header oder stellen Sie sicher, dass jeder Header mit Datenzellen verknüpft ist."
+    },
+    "label": {
+      "title": "Formularfelder ohne Labels",
+      "what": "Formulareingaben haben kein zugeordnetes <label>-Element.",
+      "why": "Screenreader-Nutzer wissen nicht, welche Informationen in das Feld eingegeben werden sollen.",
+      "fix": "Fügen Sie <label for=\"inputId\">-Elemente hinzu oder verwenden Sie aria-label."
+    },
+    "select-name": {
+      "title": "Dropdown-Menüs ohne Labels",
+      "what": "<select>-Dropdown-Elemente haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer wissen nicht, wofür das Dropdown ist.",
+      "fix": "Fügen Sie <label for=\"selectId\"> oder aria-label zu select-Elementen hinzu."
+    },
+    "button-name": {
+      "title": "Buttons ohne Text",
+      "what": "Button-Elemente haben keinen erkennbaren Text.",
+      "why": "Screenreader-Nutzer wissen nicht, welche Aktion der Button ausführt.",
+      "fix": "Fügen Sie sichtbaren Text, aria-label oder aria-labelledby zu Buttons hinzu."
+    },
+    "input-button-name": {
+      "title": "Input-Buttons ohne Labels",
+      "what": "Submit/Reset-Buttons haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer wissen nicht, welche Aktion der Button ausführt.",
+      "fix": "Fügen Sie ein value-Attribut zu Input-Buttons hinzu, z.B. <input type=\"submit\" value=\"Nachricht senden\">."
+    },
+    "aria-input-field-name": {
+      "title": "ARIA-Eingabefelder ohne Labels",
+      "what": "Benutzerdefinierte Formularsteuerelemente haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können den Zweck dieser Eingaben nicht identifizieren.",
+      "fix": "Fügen Sie aria-label oder aria-labelledby zu benutzerdefinierten Eingabesteuerelementen hinzu."
+    },
+    "form-field-multiple-labels": {
+      "title": "Formularfelder mit mehreren Labels",
+      "what": "Formulareingaben haben mehrere <label>-Elemente.",
+      "why": "Mehrere Labels können Screenreader verwirren und inkonsistente Ansagen verursachen.",
+      "fix": "Verwenden Sie nur ein <label> pro Eingabe."
+    },
+    "autocomplete-valid": {
+      "title": "Ungültiges Autocomplete-Attribut",
+      "what": "Formularfelder haben ungültige oder unangemessene autocomplete-Werte.",
+      "why": "Korrektes Autocomplete hilft Nutzern mit kognitiven Behinderungen und Passwort-Managern.",
+      "fix": "Verwenden Sie Standard-Autocomplete-Werte wie \"name\", \"email\", \"tel\"."
+    },
+    "aria-allowed-attr": {
+      "title": "Ungültige ARIA-Attribute",
+      "what": "Elemente haben ARIA-Attribute, die für ihre Rolle nicht erlaubt sind.",
+      "why": "Ungültiges ARIA kann native Semantik überschreiben und Screenreader verwirren.",
+      "fix": "Entfernen Sie ARIA-Attribute, die von der Rolle des Elements nicht unterstützt werden."
+    },
+    "aria-required-attr": {
+      "title": "Fehlende erforderliche ARIA-Attribute",
+      "what": "Elemente mit ARIA-Rollen fehlen erforderliche Attribute.",
+      "why": "Screenreader können den Elementzustand ohne erforderliche Attribute nicht korrekt ankündigen.",
+      "fix": "Fügen Sie erforderliche ARIA-Attribute hinzu. Z.B. erfordert role=\"checkbox\" aria-checked."
+    },
+    "aria-roles": {
+      "title": "Ungültige ARIA-Rolle",
+      "what": "Elemente verwenden ungültige oder falsch geschriebene ARIA-Rollen.",
+      "why": "Screenreader ignorieren ungültige Rollen und verlieren semantische Bedeutung.",
+      "fix": "Verwenden Sie gültige ARIA-Rollenwerte. Überprüfen Sie die Schreibweise."
+    },
+    "aria-valid-attr": {
+      "title": "Ungültige ARIA-Attributnamen",
+      "what": "Elemente haben falsch geschriebene oder nicht existierende ARIA-Attribute.",
+      "why": "Ungültige Attribute werden von assistiven Technologien ignoriert.",
+      "fix": "Überprüfen Sie die ARIA-Attributschreibweise."
+    },
+    "aria-valid-attr-value": {
+      "title": "Ungültige ARIA-Attributwerte",
+      "what": "ARIA-Attribute haben ungültige Werte.",
+      "why": "Ungültige Werte können unerwartetes Screenreader-Verhalten verursachen.",
+      "fix": "Verwenden Sie gültige Werte für ARIA-Attribute."
+    },
+    "aria-prohibited-attr": {
+      "title": "Verbotene ARIA-Attribute",
+      "what": "Elemente haben ARIA-Attribute, die für ihre Rolle verboten sind.",
+      "why": "Verbotene Attribute können mit nativer Semantik in Konflikt stehen.",
+      "fix": "Entfernen Sie verbotene ARIA-Attribute von Elementen."
+    },
+    "aria-hidden-body": {
+      "title": "Seite vor Screenreadern versteckt",
+      "what": "Das <body>-Element hat aria-hidden=\"true\".",
+      "why": "Dies versteckt die gesamte Seite vor Screenreader-Nutzern!",
+      "fix": "Entfernen Sie aria-hidden=\"true\" sofort vom <body>-Element."
+    },
+    "aria-hidden-focus": {
+      "title": "Versteckte Elemente erhalten Fokus",
+      "what": "Elemente mit aria-hidden=\"true\" enthalten fokussierbare Elemente.",
+      "why": "Nutzer können versteckte Elemente fokussieren, was Verwirrung stiftet.",
+      "fix": "Fügen Sie tabindex=\"-1\" zu fokussierbaren Elementen in aria-hidden-Containern hinzu."
+    },
+    "link-name": {
+      "title": "Links ohne Text",
+      "what": "Links haben keinen erkennbaren Textinhalt.",
+      "why": "Screenreader-Nutzer wissen nicht, wohin der Link führt.",
+      "fix": "Fügen Sie sichtbaren Text oder aria-label hinzu, oder stellen Sie sicher, dass Bilder in Links Alt-Text haben."
+    },
+    "link-in-text-block": {
+      "title": "Links nicht unterscheidbar",
+      "what": "Links in Textblöcken verlassen sich nur auf Farbe zur Identifikation.",
+      "why": "Farbenblinde Nutzer können Links nicht vom umgebenden Text unterscheiden.",
+      "fix": "Fügen Sie Unterstreichung oder andere nicht-farbbasierte visuelle Indikatoren zu Links hinzu."
+    },
+    "bypass": {
+      "title": "Kein Skip-Navigation-Link",
+      "what": "Die Seite hat keinen Mechanismus zum Überspringen wiederholter Navigation.",
+      "why": "Tastaturnutzer müssen auf jeder Seite durch alle Navigationselemente tabben.",
+      "fix": "Fügen Sie einen \"Zum Hauptinhalt springen\"-Link am Anfang der Seite hinzu."
+    },
+    "scrollable-region-focusable": {
+      "title": "Scrollbare Bereiche nicht tastaturzugänglich",
+      "what": "Scrollbare Inhaltsbereiche können per Tastatur nicht erreicht werden.",
+      "why": "Tastaturnutzer können nicht scrollen, um alle Inhalte zu sehen.",
+      "fix": "Fügen Sie tabindex=\"0\" zu scrollbaren Containern hinzu."
+    },
+    "frame-focusable-content": {
+      "title": "Frame-Inhalt nicht fokussierbar",
+      "what": "Frames mit fokussierbarem Inhalt haben tabindex=\"-1\".",
+      "why": "Tastaturnutzer können auf interaktive Inhalte im Frame nicht zugreifen.",
+      "fix": "Entfernen Sie tabindex=\"-1\" von Frames mit fokussierbaren Elementen."
+    },
+    "nested-interactive": {
+      "title": "Verschachtelte interaktive Elemente",
+      "what": "Interaktive Elemente sind in anderen interaktiven Elementen verschachtelt.",
+      "why": "Screenreader kündigen verschachtelte Steuerelemente möglicherweise nicht an.",
+      "fix": "Verschachteln Sie keine Buttons, Links oder Formularsteuerelemente ineinander."
+    },
+    "color-contrast": {
+      "title": "Unzureichender Farbkontrast",
+      "what": "Text hat nicht genug Kontrast zum Hintergrund.",
+      "why": "Sehbehinderte Nutzer und Nutzer in hellen Umgebungen können den Text nicht lesen.",
+      "fix": "Erhöhen Sie den Kontrast auf mindestens 4,5:1 für normalen Text, 3:1 für großen Text."
+    },
+    "blink": {
+      "title": "Blinkender Inhalt",
+      "what": "Die Seite verwendet das veraltete <blink>-Element.",
+      "why": "Blinkende Inhalte sind ablenkend und können Anfälle auslösen.",
+      "fix": "Entfernen Sie <blink>-Elemente."
+    },
+    "marquee": {
+      "title": "Lauftext-Marquee-Inhalt",
+      "what": "Die Seite verwendet das veraltete <marquee>-Element.",
+      "why": "Auto-scrollender Inhalt ist schwer zu lesen und kann nicht pausiert werden.",
+      "fix": "Entfernen Sie <marquee>-Elemente."
+    },
+    "meta-refresh": {
+      "title": "Auto-Aktualisierung aktiviert",
+      "what": "Die Seite aktualisiert sich automatisch.",
+      "why": "Auto-Aktualisierung desorientiert Nutzer und kann zu Datenverlust führen.",
+      "fix": "Entfernen Sie die Auto-Aktualisierung."
+    },
+    "no-autoplay-audio": {
+      "title": "Audio spielt automatisch",
+      "what": "Audio- oder Video-Elemente spielen automatisch Ton ab.",
+      "why": "Unerwarteter Ton stört Screenreader und erschreckt Nutzer.",
+      "fix": "Spielen Sie Audio nicht automatisch ab oder bieten Sie Steuerelemente zum Stoppen."
+    },
+    "html-has-lang": {
+      "title": "Seite ohne Sprachangabe",
+      "what": "Das HTML-Dokument hat kein lang-Attribut.",
+      "why": "Screenreader können ohne Sprachspezifikation nicht die korrekte Aussprache verwenden.",
+      "fix": "Fügen Sie ein lang-Attribut zum <html>-Element hinzu, z.B. <html lang=\"de\">."
+    },
+    "html-lang-valid": {
+      "title": "Ungültige Seitensprache",
+      "what": "Das HTML-lang-Attribut hat einen ungültigen Wert.",
+      "why": "Screenreader können die korrekte Aussprache nicht bestimmen.",
+      "fix": "Verwenden Sie gültige Sprachcodes: \"de\" für Deutsch, \"en\" für Englisch usw."
+    },
+    "valid-lang": {
+      "title": "Ungültiges Sprachattribut",
+      "what": "Elemente haben ungültige lang-Attributwerte.",
+      "why": "Screenreader können die Aussprache für Inhalte in anderen Sprachen nicht wechseln.",
+      "fix": "Verwenden Sie gültige BCP 47-Sprachtags."
+    },
+    "html-xml-lang-mismatch": {
+      "title": "Sprachattribut-Diskrepanz",
+      "what": "HTML-lang- und xml:lang-Attribute haben unterschiedliche Werte.",
+      "why": "Widersprüchliche Sprachdeklarationen verursachen unvorhersehbares Verhalten.",
+      "fix": "Stellen Sie sicher, dass lang- und xml:lang-Attribute denselben Wert haben."
+    },
+    "meta-viewport": {
+      "title": "Zoom/Skalierung deaktiviert",
+      "what": "Das Viewport-Meta-Tag verhindert, dass Nutzer zoomen können.",
+      "why": "Sehbehinderte Nutzer können Inhalte nicht vergrößern, um sie zu lesen.",
+      "fix": "Entfernen Sie user-scalable=no und maximum-scale aus dem Viewport-Meta-Tag."
+    },
+    "avoid-inline-spacing": {
+      "title": "Fester Textabstand",
+      "what": "Inline-Styles setzen feste Textabstände, die nicht überschrieben werden können.",
+      "why": "Nutzer mit Legasthenie müssen möglicherweise Buchstaben-/Wortabstände anpassen.",
+      "fix": "Verwenden Sie CSS-Klassen anstelle von Inline-Styles für Textabstände."
+    },
+    "document-title": {
+      "title": "Seite ohne Titel",
+      "what": "Das HTML-Dokument hat kein <title>-Element oder der Titel ist leer.",
+      "why": "Screenreader kündigen den Titel beim Laden der Seite an. Lesezeichen und Tabs benötigen Titel.",
+      "fix": "Fügen Sie ein beschreibendes <title>-Element im <head> hinzu."
+    },
+    "frame-title": {
+      "title": "Frames ohne Titel",
+      "what": "Iframe- oder Frame-Elemente haben kein title-Attribut.",
+      "why": "Screenreader können den Zweck des Frames nicht beschreiben.",
+      "fix": "Fügen Sie ein title-Attribut hinzu, das den Frame-Inhalt beschreibt."
+    },
+    "frame-title-unique": {
+      "title": "Doppelte Frame-Titel",
+      "what": "Mehrere Frames haben denselben Titel.",
+      "why": "Nutzer können Frames mit identischen Titeln nicht unterscheiden.",
+      "fix": "Geben Sie jedem Frame einen eindeutigen, beschreibenden Titel."
+    },
+    "duplicate-id-aria": {
+      "title": "Doppelte IDs",
+      "what": "Mehrere Elemente teilen dieselbe ID, die von ARIA verwendet wird.",
+      "why": "ARIA-Referenzen zeigen auf falsche Elemente.",
+      "fix": "Stellen Sie sicher, dass alle ID-Werte auf der Seite eindeutig sind."
+    },
+    "aria-command-name": {
+      "title": "ARIA-Befehle ohne Namen",
+      "what": "Elemente mit role=\"button\", \"link\" oder \"menuitem\" haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können den Zweck dieser Steuerelemente nicht identifizieren.",
+      "fix": "Fügen Sie sichtbaren Text, aria-label oder aria-labelledby hinzu."
+    },
+    "aria-meter-name": {
+      "title": "Messanzeigen ohne Labels",
+      "what": "Elemente mit role=\"meter\" haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können nicht verstehen, was die Messanzeige misst.",
+      "fix": "Fügen Sie aria-label oder aria-labelledby zu Meter-Elementen hinzu."
+    },
+    "aria-progressbar-name": {
+      "title": "Fortschrittsbalken ohne Labels",
+      "what": "Elemente mit role=\"progressbar\" haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können nicht verstehen, was lädt.",
+      "fix": "Fügen Sie aria-label hinzu, das den Prozess beschreibt."
+    },
+    "aria-toggle-field-name": {
+      "title": "Umschalter ohne Labels",
+      "what": "Umschaltelemente (Checkbox, Switch, Radio) haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können diese Steuerelemente nicht identifizieren.",
+      "fix": "Fügen Sie aria-label hinzu oder verknüpfen Sie mit einem Label-Element."
+    },
+    "aria-tooltip-name": {
+      "title": "Tooltips ohne Labels",
+      "what": "Elemente mit role=\"tooltip\" haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können den Tooltip-Inhalt nicht lesen.",
+      "fix": "Stellen Sie sicher, dass Tooltip-Elemente Textinhalt oder aria-label haben."
+    },
+    "summary-name": {
+      "title": "Summary-Elemente ohne Text",
+      "what": "<summary>-Elemente haben keinen erkennbaren Text.",
+      "why": "Screenreader-Nutzer können nicht erkennen, was das Disclosure-Widget enthält.",
+      "fix": "Fügen Sie sichtbaren Text zu <summary>-Elementen hinzu."
+    },
+    "server-side-image-map": {
+      "title": "Serverseitige Image-Map",
+      "what": "Die Seite verwendet serverseitige Image-Maps.",
+      "why": "Tastaturnutzer können ohne Mauskoordinaten keine bestimmten Regionen auswählen.",
+      "fix": "Konvertieren Sie zu clientseitiger Image-Map mit <map> und <area>."
+    },
+    "aria-allowed-role": {
+      "title": "Unangemessene ARIA-Rolle",
+      "what": "Elemente haben ARIA-Rollen, die für den Elementtyp nicht geeignet sind.",
+      "why": "Einige Rollen-/Elementkombinationen sind ungewöhnlich und können Nutzer verwirren.",
+      "fix": "Erwägen Sie die Verwendung eines geeigneteren Elements."
+    },
+    "empty-heading": {
+      "title": "Leere Überschriften",
+      "what": "Überschriftenelemente (<h1>-<h6>) haben keinen sichtbaren Text.",
+      "why": "Screenreader kündigen Überschriften an, haben aber nichts zu lesen.",
+      "fix": "Fügen Sie Text zu Überschriften hinzu oder entfernen Sie leere Überschriftenelemente."
+    },
+    "empty-table-header": {
+      "title": "Leere Tabellen-Header",
+      "what": "Tabellen-Header-Zellen (<th>) haben keinen sichtbaren Text.",
+      "why": "Screenreader kündigen Header an, haben aber nichts zur Spaltenbeschreibung.",
+      "fix": "Fügen Sie Text zu Headern hinzu."
+    },
+    "heading-order": {
+      "title": "Überschriftenreihenfolge übersprungen",
+      "what": "Überschriftenebenen werden übersprungen (z.B. h1 gefolgt von h3).",
+      "why": "Übersprungene Überschriften machen die Dokumentstruktur für Screenreader-Nutzer verwirrend.",
+      "fix": "Verwenden Sie aufeinanderfolgende Überschriftenebenen: h1 → h2 → h3."
+    },
+    "region": {
+      "title": "Inhalt außerhalb von Landmarks",
+      "what": "Seiteninhalt ist nicht in Landmark-Regionen enthalten.",
+      "why": "Screenreader-Nutzer verwenden Landmarks zur Navigation. Inhalt außerhalb ist schwerer zu finden.",
+      "fix": "Umschließen Sie allen Inhalt in Landmark-Regionen: <header>, <nav>, <main>, <footer>."
+    },
+    "landmark-one-main": {
+      "title": "Seite ohne Main-Landmark",
+      "what": "Die Seite hat kein <main>-Element oder role=\"main\".",
+      "why": "Screenreader-Nutzer können nicht direkt zum Hauptinhalt springen.",
+      "fix": "Fügen Sie ein <main>-Element um den primären Seiteninhalt hinzu."
+    },
+    "landmark-unique": {
+      "title": "Doppelte Landmarks",
+      "what": "Mehrere Landmarks desselben Typs haben keine eindeutigen Labels.",
+      "why": "Screenreader-Nutzer können identische Landmarks nicht unterscheiden.",
+      "fix": "Fügen Sie aria-label hinzu, um Landmarks zu unterscheiden."
+    },
+    "landmark-no-duplicate-banner": {
+      "title": "Mehrere Banner-Landmarks",
+      "what": "Die Seite hat mehrere <header>-Elemente oder role=\"banner\".",
+      "why": "Es sollte nur einen seitenweiten Banner geben.",
+      "fix": "Verwenden Sie nur einen <header> auf Seitenebene."
+    },
+    "landmark-no-duplicate-contentinfo": {
+      "title": "Mehrere Footer-Landmarks",
+      "what": "Die Seite hat mehrere <footer>-Elemente oder role=\"contentinfo\".",
+      "why": "Es sollte nur einen seitenweiten Footer geben.",
+      "fix": "Verwenden Sie nur einen <footer> auf Seitenebene."
+    },
+    "landmark-no-duplicate-main": {
+      "title": "Mehrere Main-Landmarks",
+      "what": "Die Seite hat mehrere <main>-Elemente.",
+      "why": "Es sollte nur einen Hauptinhaltsbereich geben.",
+      "fix": "Verwenden Sie nur ein <main>-Element pro Seite."
+    },
+    "page-has-heading-one": {
+      "title": "Seite ohne H1",
+      "what": "Die Seite hat keine <h1>-Überschrift.",
+      "why": "H1 gibt das Hauptthema an; Screenreader-Nutzer erwarten es.",
+      "fix": "Fügen Sie ein <h1>-Element hinzu, das das Hauptthema der Seite beschreibt."
+    },
+    "accesskeys": {
+      "title": "Doppelte Zugriffstasten",
+      "what": "Mehrere Elemente teilen denselben accesskey-Wert.",
+      "why": "Nur ein Element erhält den Fokus; andere sind über diese Taste nicht erreichbar.",
+      "fix": "Stellen Sie sicher, dass jeder accesskey-Wert eindeutig ist."
+    },
+    "aria-dialog-name": {
+      "title": "Dialoge ohne Labels",
+      "what": "Dialog-Elemente haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer wissen nicht, worum es im Dialog geht.",
+      "fix": "Fügen Sie aria-label oder aria-labelledby hinzu."
+    },
+    "aria-text": {
+      "title": "role=\"text\" hat fokussierbare Kinder",
+      "what": "Elemente mit role=\"text\" enthalten fokussierbare Elemente.",
+      "why": "role=\"text\" sollte nur statischen Text enthalten.",
+      "fix": "Entfernen Sie role=\"text\" oder verschieben Sie fokussierbare Elemente nach außen."
+    },
+    "aria-treeitem-name": {
+      "title": "Baumelemente ohne Labels",
+      "what": "Baumelement-Elemente haben keinen zugänglichen Namen.",
+      "why": "Screenreader-Nutzer können Baumnavigationselemente nicht identifizieren.",
+      "fix": "Fügen Sie sichtbaren Text oder aria-label zu treeitem-Elementen hinzu."
+    },
+    "image-redundant-alt": {
+      "title": "Redundanter Bild-Alt-Text",
+      "what": "Bild-Alt-Text dupliziert angrenzenden Textinhalt.",
+      "why": "Screenreader kündigen denselben Inhalt zweimal an, was redundant ist.",
+      "fix": "Verwenden Sie alt=\"\" für Bilder neben identischem Text."
+    },
+    "label-title-only": {
+      "title": "Labels nur mit Title",
+      "what": "Formularfelder werden nur mit dem title-Attribut beschriftet.",
+      "why": "Das title-Attribut wird nicht von allen Screenreadern zuverlässig angesagt.",
+      "fix": "Verwenden Sie sichtbare <label>-Elemente anstelle des title-Attributs."
+    },
+    "scope-attr-valid": {
+      "title": "Ungültiges Scope-Attribut",
+      "what": "Tabellenzellen verwenden ungültige scope-Attributwerte.",
+      "why": "Ungültiger scope unterbricht Tabellen-Header-Zuordnungen.",
+      "fix": "Verwenden Sie scope=\"row\", scope=\"col\", scope=\"rowgroup\" oder scope=\"colgroup\"."
+    },
+    "table-duplicate-name": {
+      "title": "Tabellen mit doppelten Namen",
+      "what": "Tabellenbeschriftung/-zusammenfassung dupliziert anderen Inhalt.",
+      "why": "Screenreader kündigen redundante Informationen an.",
+      "fix": "Entfernen Sie doppelte Beschriftungen oder Zusammenfassungen."
+    },
+    "table-fake-caption": {
+      "title": "Falsche Tabellenbeschriftung",
+      "what": "Tabelle verwendet erste Zeile als Beschriftung statt <caption>.",
+      "why": "Screenreader können die Beschriftung nicht programmatisch identifizieren.",
+      "fix": "Verwenden Sie das <caption>-Element für Tabellentitel."
+    },
+    "tabindex": {
+      "title": "Positiver Tabindex",
+      "what": "Elemente haben tabindex-Werte größer als 0.",
+      "why": "Positiver tabindex erzeugt unvorhersehbare Fokusreihenfolge.",
+      "fix": "Verwenden Sie nur tabindex=\"0\" oder \"-1\". Lassen Sie die DOM-Reihenfolge die Fokussequenz bestimmen."
+    },
+    "presentation-role-conflict": {
+      "title": "Präsentationsrollen-Konflikt",
+      "what": "Elemente mit role=\"presentation\" oder role=\"none\" enthalten fokussierbare Inhalte.",
+      "why": "Präsentationsrolle versteckt Semantik, aber fokussierbare Kinder bleiben zugänglich.",
+      "fix": "Entfernen Sie role=\"presentation\" oder stellen Sie sicher, dass keine fokussierbaren Kinder vorhanden sind."
+    }
+  },
+  "passes": {
+    "color-contrast": "Text hat ausreichenden Farbkontrast für gute Lesbarkeit",
+    "image-alt": "Alle Bilder haben beschreibenden Alt-Text",
+    "link-name": "Alle Links haben klaren, beschreibenden Text",
+    "button-name": "Alle Schaltflächen haben zugängliche Namen",
+    "document-title": "Seite hat einen beschreibenden Titel",
+    "html-has-lang": "Seitensprache ist korrekt deklariert",
+    "html-lang-valid": "Sprachcode der Seite ist gültig",
+    "heading-order": "Überschriftenhierarchie ist logisch (h1 → h2 → h3)",
+    "empty-heading": "Alle Überschriften enthalten Text",
+    "aria-hidden-body": "Seiteninhalt ist nicht vor Screenreadern versteckt",
+    "bypass": "Skip-Navigation-Link ist vorhanden",
+    "meta-viewport": "Seite erlaubt Pinch-to-Zoom auf Mobilgeräten",
+    "meta-viewport-large": "Seite erlaubt signifikante Zoomstufen",
+    "page-has-heading-one": "Seite hat eine Hauptüberschrift (h1)",
+    "label": "Formularfelder haben zugeordnete Labels",
+    "input-button-name": "Input-Buttons haben zugängliche Namen",
+    "form-field-multiple-labels": "Formularfelder haben eindeutige Labels",
+    "tabindex": "Tab-Reihenfolge folgt natürlichem Dokumentfluss",
+    "focus-visible": "Tastaturfokus ist deutlich sichtbar",
+    "region": "Seiteninhalt ist in Landmark-Regionen organisiert",
+    "landmark-one-main": "Seite hat einen Haupt-Landmark",
+    "aria-roles": "Elementrollen unterstützen ihre ARIA-Attribute",
+    "aria-allowed-role": "Rollenattribut hat passenden Wert für Element",
+    "aria-required-attr": "ARIA-Attribute werden gemäß Rollenspezifikation verwendet",
+    "aria-valid-attr": "Alle ARIA-Attribute haben gültige Werte",
+    "aria-valid-attr-value": "Mit aria- beginnende Attribute sind gültige ARIA-Attribute",
+    "aria-prohibited-attr": "ARIA-Attribute sind nicht für Elementrollen verboten",
+    "aria-hidden-focus": "aria-hidden-Elemente sind nicht fokussierbar und enthalten keine fokussierbaren Elemente",
+    "avoid-inline-spacing": "Textabstand über Style-Attribute kann mit benutzerdefinierten Stylesheets angepasst werden",
+    "valid-lang": "Sprachattribute haben gültige Werte",
+    "nested-interactive": "Interaktive Elemente sind nicht verschachtelt",
+    "select-name": "Auswahlfelder haben zugängliche Namen",
+    "frame-title": "Frames haben eindeutige Titel",
+    "list": "Listenelemente sind korrekt strukturiert",
+    "listitem": "Listenelemente befinden sich in korrekten Containern",
+    "definition-list": "Definitionslisten sind korrekt strukturiert",
+    "aria-required-children": "ARIA-Container haben erforderliche Kindelemente",
+    "aria-required-parent": "ARIA-Elemente befinden sich in erforderlichen Elterncontainern",
+    "scrollable-region-focusable": "Scrollbare Bereiche sind per Tastatur erreichbar",
+    "duplicate-id-aria": "IDs, die von ARIA verwendet werden, sind eindeutig",
+    "aria-command-name": "ARIA-Befehlselemente haben zugängliche Namen",
+    "td-headers-attr": "Tabellenzellen referenzieren gültige Header",
+    "th-has-data-cells": "Tabellen-Header sind mit Datenzellen verknüpft"
+  }
+}

@@ -10,6 +10,10 @@ wheels/
 .venv
 node_modules/
 
-# Komp Specific
+# i11y Specific
 evidence/
 .env
+test-results/
+
+# random
+.DS_Store

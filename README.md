@@ -1,57 +1,138 @@
 # Komp - AI-Driven Accessibility Auditor
+Intelligent Accessibility. International Compliance.
 
-## Project Overview (The "What")
-**Komp** is an automated agentic workflow designed to perform comprehensive accessibility audits on web applications. Unlike traditional static scanners that only catch ~30% of issues, `Komp` uses an AI agent to simulate a real user navigating with assistive technology (keyboard, screen readers), capable of auditing complex user flows and logic.
+## Project Overview
+**Komp** is an automated accessibility auditing system with two modes:
 
-## Mission & Motivation (The "Why")
-With the **European Accessibility Act (EAA)** becoming fully enforceable in June 2025, digital products in the EU must meet WCAG 2.1 Level AA standards. 
-*   **Problem:** Manual audits are slow and expensive; static tools miss too much.
-*   **Solution:** An automated, agentic auditor that scales expert-level testing.
-*   **Goal:** Provide "Compliance Roadmaps" for businesses to avoid fines and ensure inclusivity.
+1. **Axe Quick-Scan** (`bun run axe <url>`) — Fast static analysis using axe-core, crawls up to 50 pages, generates human-readable reports with WCAG violation categorization. Supports **localized reports** (English, German).
 
-## Architecture & Strategy (The "How")
-The system is built as a layered Python service using **Playwright** for browser control and **Cerebras** for the agent's reasoning.
+2. **AI Agent Audit** (`bun run audit <url>`) — Deep testing using a real screen reader (VoiceOver/NVDA via Guidepup), LLM-driven navigation, catches the ~60% of issues that static tools miss.
 
-### Technical Layers
-1.  **The Harness (Base Layer):**
-    *   Launches Playwright (Chromium).
-    *   Handles video recording of the entire session.
-    *   Manages page lifecycle (setup, teardown).
+## Mission & Motivation
+With the **European Accessibility Act (EAA)** enforceable June 2025, EU digital products must meet **WCAG 2.1 Level AA** (EN 301 549).
 
-2.  **Static Analysis Layer (Safety Net):**
-    *   Runs `axe-core` (via `axe-playwright-python`) immediately upon page load.
-    *   Catches low-hanging fruit (contrast, missing labels, etc.) and saves to JSON.
+| Challenge | Komp Solution |
+|-----------|---------------|
+| Manual audits are slow/expensive | Automated scanning + AI agent |
+| Static tools catch only ~30% | Real screen reader testing |
+| Reports are technical | Human-readable explanations |
 
-3.  **Agentic Layer (The "Brain"):**
-    *   **Observation:** Captures the **Accessibility Tree** (not just HTML) to "see" what a screen reader sees.
-    *   **Thinking:** Sends the tree snapshot + context to the LLM (Cerebras/Llama 3.1-70b).
-    *   **Action:** LLM decides the next keyboard interaction (TAB, ENTER, TYPE) or semantic action.
-    *   **Loop:** Executes action via Playwright -> Re-observes -> Repeats until goal completion.
+## Quick Start
+
+```bash
+# Install dependencies
+bun install
+
+# Fast static scan (no screen reader needed)
+bun run axe apple.com --max-pages 20
+
+# Generate German report
+bun run axe nordcloud.com --lang de
+
+# Deep AI audit (requires macOS + VoiceOver enabled)
+bun run audit https://example.com
+```
+
+## Architecture
+
+```
+┌───────────────────────────────────────────────────────────────┐
+│                         KOMP                                │
+├───────────────────────────────┬───────────────────────────────┤
+│     Axe Quick-Scan           │       AI Agent Audit          │
+│     (bun run axe)            │       (bun run audit)         │
+├───────────────────────────────┼───────────────────────────────┤
+│ • Crawls sitemap + DOM       │ • Real VoiceOver/NVDA         │
+│ • Axe-core analysis          │ • LLM decides actions         │
+│ • WCAG categorization        │ • Keyboard-only navigation    │
+│ • ~60% issue detection       │ • ~95% issue detection        │
+└───────────────────────────────┴───────────────────────────────┘
+```
 
 ### Tech Stack
-*   **Language:** Python 3.10+
-*   **Browser Automation:** Playwright
-*   **Static Engine:** Axe-core
-*   **Intelligence:** Cerebras Cloud SDK (Llama 3.1-70b)
-*   **Evidence:** Native Playwright video recording + JSON logs
+*   **Runtime:** Bun (Node.js ES Modules)
+*   **Browser:** Playwright (Chromium)
+*   **Static Analysis:** @axe-core/playwright
+*   **Screen Reader:** @guidepup/guidepup (real VoiceOver/NVDA)
+*   **LLM:** Cerebras Cloud SDK (gpt-oss-120b)
 
-## Setup & Usage
+## Output Reports
 
-### Prerequisites
-1.  **Python Environment:**
-    ```bash
-    pip install -r requirements.txt
-    playwright install
-    ```
-2.  **API Keys:**
-    *   Set `CEREBRAS_API_KEY` in your environment variables.
+**Axe Mode** generates in `evidence/<domain>_axe_<timestamp>/`:
+- `report.pdf` — Professional PDF report (primary output)
+- `report.md` — Human-readable Markdown with WCAG Violations vs Recommendations
+- `report.json` — Structured data for integration
+- `raw/pages.jsonl` — Per-page raw axe output
 
-### Roadmap
-*   [x] Dependency installation
-*   [ ] **Phase 1:** Basic Harness (Video + Axe + AX Tree dump)
-*   [ ] **Phase 2:** Agent Loop Connection (LLM "Thinking" single step)
-*   [ ] **Phase 3:** Tool Execution (LLM "Acting" via Playwright)
-*   [ ] **Phase 4:** Multi-step Flow & Reporting
+**Agent Mode** generates in `evidence/<domain>_<timestamp>/`:
+- `interaction_log.md` — Step-by-step audit trail
+- `agent_issues.json` — Reported accessibility issues
+- `video/` — Screen recording of the audit
+
+## Roadmap
+
+- [x] Axe Quick-Scan with crawling
+- [x] WCAG categorization (Violations vs Best Practices)
+- [x] Human-readable issue templates (60+ rules)
+- [x] AI Agent with VoiceOver integration
+- [x] PDF report generation with page numbering
+- [x] Full internationalization (English, German) with `--lang` flag
+- [x] Goal-directed agent with stuck detection
+- [x] Evidence collection (video, logs, findings)
+- [ ] Fix VoiceOver timing issues on first run
+- [ ] Vision capability for 1.4.10 Reflow, 1.4.11 Non-text Contrast
+- [ ] API/Queue for batch processing
+
+## macOS Setup (Required for AI Agent)
+
+The AI Agent mode requires macOS with VoiceOver. Follow these steps:
+
+### 1. Install Dependencies
+
+```bash
+bun install
+npx @guidepup/setup  # Grants accessibility permissions
+```
+
+### 2. Enable VoiceOver AppleScript Control
+
+**This is CRITICAL on macOS 15+ (Sequoia/Tahoe):**
+
+1. Open **VoiceOver Utility** (press Cmd+F5 to start VoiceOver, then VO+F8)
+2. Go to **General** tab
+3. Check **"Allow VoiceOver to be controlled with AppleScript"**
+4. Close VoiceOver Utility
+5. Restart VoiceOver (Cmd+F5 twice)
+
+### 3. Run Your First Audit
+
+```bash
+# Test on example.com first
+AUDIT_URL="https://example.com" bun run audit
+
+# Then try a real site
+AUDIT_URL="https://apple.com" MAX_STEPS=30 bun run audit
+```
+
+### Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| Test hangs at "Running 1 test" with blank browser | Kill VoiceOver in Activity Monitor, restart it |
+| Agent hears `[silence]` on first step | Run again - timing issue, usually works on retry |
+| `navigateToWebContent()` hangs | Already worked around in code; ensure AppleScript is enabled |
+
+## Mac Mini Server Setup
+
+For headless automation on a Mac Mini:
+
+1. **Dummy HDMI plug** - VoiceOver requires active display
+2. **Dedicated user account** - e.g., "i11y"
+3. **Auto-login enabled** - System Settings → Users & Groups
+4. **VoiceOver enabled** (audio muted via VoiceOver Utility → Sound)
+5. **Headphones plugged in** - for audio output routing
+6. **Tailscale installed** - for remote access
+7. **AppleScript control enabled** - see above
 
 
 
