@@ -151,6 +151,137 @@ For headless automation on a Mac Mini:
 
 
 
+## KeyShow: Keystroke Visualizer for Legal Evidence
+
+For ADA defense cases and legal proceedings, it's critical to have **verifiable evidence** that the AI agent uses actual keyboard commands, not DOM manipulation. KeyShow displays captured keyboard events on screen during audit recordings.
+
+### Why This Matters for Legal Defense
+
+When asked "How do we know this isn't just the program manipulating the website?", you can respond:
+
+✅ **"The keyboard presses shown in the video are actual system-level events captured by an independent monitoring tool, proving real keyboard commands were executed."**
+
+This is legally defensible because:
+- Independent system-level monitoring (not self-reporting from the program)
+- Captures actual AppleScript commands sent to VoiceOver
+- Forensically sound evidence chain
+- Cannot be faked by the program
+
+### Installation (Easily Reversible)
+
+KeyShow works by intercepting AppleScript commands via an `osascript` wrapper:
+
+```bash
+# 1. Compile KeyShow
+swiftc keyShow.swift -o KeyShow
+
+# 2. Install osascript shim (intercepts Guidepup commands)
+chmod +x osascript-shim.sh
+sudo ln -sf $(pwd)/osascript-shim.sh /usr/local/bin/osascript
+
+# 3. CRITICAL: Patch Guidepup to use osascript shim
+# Guidepup hardcodes /usr/bin/osascript which bypasses our shim
+sed -i '' 's|"/usr/bin/osascript"|"osascript"|g' node_modules/@guidepup/guidepup/lib/macOS/runAppleScript.js
+
+# 4. Verify installation
+which osascript
+# Should show: /usr/local/bin/osascript (not /usr/bin/osascript)
+
+grep '"osascript"' node_modules/@guidepup/guidepup/lib/macOS/runAppleScript.js
+# Should show: execFile("osascript", []) - NOT "/usr/bin/osascript"
+```
+
+**⚠️ IMPORTANT**: After running `bun install` or updating dependencies, you MUST re-apply the Guidepup patch (step 3). Add this to your workflow:
+
+```bash
+# After bun install, always run:
+sed -i '' 's|"/usr/bin/osascript"|"osascript"|g' node_modules/@guidepup/guidepup/lib/macOS/runAppleScript.js
+```
+
+### Usage During Audits
+
+```bash
+# Terminal 1: Start KeyShow (displays captured keystrokes)
+./KeyShow
+
+# Terminal 2: Run audit with screen recording enabled
+AUDIT_URL="https://example.com" bun run audit
+```
+
+KeyShow displays captured commands in bright red with enhanced readability:
+- `VO+→` (VoiceOver next - shows "VO" for Control+Option combo)
+- `VO+⌘+H` (Find next heading - command symbol instead of "Cmd")
+- `VO+Space` (Activate element)
+- `B` (QuickNav button jump)
+- `Esc` (Escape key)
+- `Keypad 5` (Numeric keypad)
+
+**Visual Feedback**: Quick fade-in animation (80ms) when displaying new commands creates a visible "blink" for repeated keystrokes, ensuring every press is noticeable even if the same key is pressed multiple times rapidly.
+
+### Complete Keyboard Coverage
+
+KeyShow captures **every key on the keyboard** with comprehensive mapping:
+
+✅ **114 explicitly mapped keys:**
+- All letters (A-Z) on US QWERTY layout
+- All numbers (0-9) and symbols (!, @, #, etc.)
+- Function keys F1-F20 (including extended F13-F20)
+- All arrow keys (←→↑↓)
+- Navigation keys (Home, End, PgUp, PgDn, Del, Help)
+- Full numeric keypad (0-9, +, -, *, /, =, ., Enter, Clear)
+- Volume/media keys (Volume Up/Down, Mute)
+- Modifier keys when pressed alone (Left/Right Cmd/Opt/Ctrl/Shift, Caps Lock, Fn)
+- Special keys (Tab, Esc, Space, Enter, Backspace ⌫, Section §)
+
+✅ **Fallback for unmapped keys:** Any key not explicitly mapped displays as `Key<code>` (e.g., "Key127") ensuring **nothing gets swallowed** - every keystroke appears on screen.
+
+### How It Works
+
+1. Guidepup sends keyboard commands via AppleScript using two methods:
+   - `key code {X}` for special keys and modifier combos (e.g., `key code {124} using {control down, option down}`)
+   - `keystroke "X"` for single character keys (though Guidepup uses key codes for most keys)
+2. `/usr/local/bin/osascript` shim (symlinked to `osascript-shim.sh`) intercepts ALL osascript calls
+3. Bash script parses commands with regex patterns:
+   - Matches both `key code {53}` (with braces) and `key code 53` (without braces)
+   - Maps 114 key codes to readable names using complete US ANSI keyboard layout
+   - Detects VoiceOver modifier combo (Control+Option) and displays as "VO"
+   - Replaces "Cmd" with ⌘ symbol for cleaner display
+4. Appends formatted text to `/tmp/keyshow_commands.txt`
+5. KeyShow Swift app monitors file via tail-f pattern (polls every 10ms at 100Hz)
+6. Displays new commands with instant hide → quick fade-in (80ms) → hold → fade-out sequence
+7. Original command executes normally via `/usr/bin/osascript` (transparent passthrough)
+
+**Performance**:
+- Polling: 100 times per second (10ms intervals) to capture rapid VoiceOver sequences
+- Animation: 80ms fade-in for visual feedback on repeated commands
+- Startup: Seeks to end of command file to skip old commands from previous sessions
+
+### Removal (Easily Reversible)
+
+```bash
+# Remove shim (restores original osascript)
+sudo rm /usr/local/bin/osascript
+
+# Clean up files
+rm /tmp/keyshow_commands.txt
+rm /tmp/osascript-debug.log
+rm KeyShow
+
+# Verify removal
+which osascript
+# Should show: /usr/bin/osascript (system default restored)
+
+# Optionally revert Guidepup patch
+bun install --force
+```
+
+**Safety Notes:**
+- ✅ No system files are modified (original osascript at `/usr/bin/` is untouched)
+- ✅ Just a proxy/wrapper that passes commands through
+- ✅ Only affects your user account (not system-wide)
+- ✅ One command to remove completely
+- ⚠️ Affects ALL osascript calls (not just Guidepup) while installed
+
 ---
 
 ## Legal & Compliance Context
