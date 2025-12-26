@@ -11,7 +11,6 @@ export type AuditGoal = "explore" | "checkout" | "login" | "form" | "search" | "
 
 interface GoalConfig {
   description: string;
-  milestones: string[];
   success_indicators: string[];
   failure_indicators: string[];
 }
@@ -19,78 +18,31 @@ interface GoalConfig {
 const GOAL_CONFIGS: Record<AuditGoal, GoalConfig> = {
   explore: {
     description: "Explore the page structure and identify accessibility issues.",
-    milestones: [
-      "handle_dialogs",      // Dismiss any cookie banners or popups
-      "orient_to_main",      // Find main content area
-      "scan_headings",       // Use findNextHeading to understand structure
-      "test_navigation",     // Check links and interactive elements
-      "document_findings"    // Report any issues found
-    ],
     success_indicators: ["main", "content", "heading level 1"],
     failure_indicators: ["stuck on same element", "cannot navigate"],
   },
   checkout: {
     description: "Complete a purchase with ANY product as fast as possible. You're testing if checkout works, not shopping for yourself.",
-    milestones: [
-      "handle_dialogs",      // Handle any cookie banners first
-      "find_any_product",    // Locate ANY product quickly (first one is fine)
-      "add_to_cart",         // Add product to cart
-      "go_to_cart",          // Navigate to shopping cart
-      "start_checkout",      // Begin checkout process
-      "complete_order"       // Submit the order
-    ],
     success_indicators: ["order confirmed", "thank you", "confirmation number", "order placed", "order complete"],
     failure_indicators: ["cannot find", "button not working", "form error", "stuck", "payment failed"],
   },
   login: {
     description: "Log in to the website.",
-    milestones: [
-      "handle_dialogs",      // Handle any cookie banners first
-      "find_login_form",     // Locate login form
-      "enter_credentials",   // Fill in username and password
-      "submit_form",         // Submit the login form
-      "verify_success"       // Confirm login succeeded
-    ],
     success_indicators: ["logged in", "welcome", "dashboard", "account"],
     failure_indicators: ["invalid", "error", "failed", "incorrect"],
   },
   form: {
     description: "Fill out and submit a form.",
-    milestones: [
-      "handle_dialogs",      // Handle any cookie banners first
-      "find_form",           // Locate the form
-      "identify_fields",     // Understand what fields exist
-      "fill_fields",         // Fill in required information
-      "submit_and_verify"    // Submit and confirm success
-    ],
     success_indicators: ["submitted", "thank you", "success", "received"],
     failure_indicators: ["required", "invalid", "error", "missing"],
   },
   search: {
     description: "Search for content and verify results.",
-    milestones: [
-      "handle_dialogs",      // Handle any cookie banners first
-      "find_search",         // Locate search input
-      "enter_query",         // Type search query
-      "submit_search",       // Execute the search
-      "navigate_results"     // Browse through results
-    ],
     success_indicators: ["results", "found", "showing"],
     failure_indicators: ["no results", "not found", "error"],
   },
   test_commands: {
     description: "Comprehensively test all VoiceOver navigation commands to verify they work correctly.",
-    milestones: [
-      "handle_dialogs",            // Dismiss cookie banner first
-      "test_basic_navigation",     // next, previous, act, interact, stopInteracting, press
-      "test_heading_commands",     // findNextHeading, findPreviousHeading
-      "test_link_commands",        // findNextLink, findPreviousLink, findNextVisitedLink
-      "test_form_commands",        // findNextControl, findNextButton, findNextTextField, findNextCheckbox, findNextRadioGroup
-      "test_structure_commands",   // findNextTable, findNextList
-      "test_media_commands",       // findNextGraphic, findNextFrame
-      "test_page_navigation",      // jumpToTop, jumpToBottom
-      "report_results"             // Complete summary of all tested commands
-    ],
     success_indicators: ["worked", "found", "moved to", "not found"],
     failure_indicators: ["error", "hang", "crash"],
   },
@@ -464,9 +416,6 @@ When filling forms:
   • "Your order has been placed"
   • Confirmation number or order ID
 
-**YOUR MILESTONES**:
-${config.milestones.map((m, i) => `${i + 1}. ${m.replace(/_/g, " ")}`).join("\n")}
-
 **WHEN STUCK ON CHECKOUT**:
 1. Try findNextButton - look for "Checkout", "Proceed", "Continue", "Add to cart"
 2. Try findNextHeading - scan for "Cart", "Checkout", "Payment" sections
@@ -493,8 +442,7 @@ ${config.description}
 YOUR APPROACH:
 1. Handle any dialogs/banners first (accept cookies if asked)
 2. Orient yourself - find main content area
-3. Work through these milestones:
-${config.milestones.map((m, i) => `   ${i + 1}. ${m.replace(/_/g, " ")}`).join("\n")}
+3. Work systematically toward your goal
 
 LISTEN FOR SUCCESS:
 ${config.success_indicators.map(s => `• "${s}"`).join("\n")}
@@ -513,10 +461,8 @@ export function formatStateMessage(
   issuesReported: Array<{ type: string; severity: string; what_i_heard: string }>,
   stats: { headingsFound: number; linksVisited: number; formsFound: number; buttonsFound: number },
   goal: AuditGoal,
-  currentMilestone: number,
   stuckCounter: number
 ): string {
-  const config = GOAL_CONFIGS[goal] || GOAL_CONFIGS.explore;
   const lines: string[] = [];
 
   // Current announcement - this is the most important info
@@ -540,8 +486,7 @@ export function formatStateMessage(
   }
 
   // Goal progress - concise
-  const milestoneName = config.milestones[currentMilestone]?.replace(/_/g, " ") || "complete";
-  lines.push(`Goal: ${goal} | Current: ${milestoneName} | Issues: ${issuesReported.length}`);
+  lines.push(`Goal: ${goal} | Issues: ${issuesReported.length}`);
   lines.push(`Found: ${stats.headingsFound}h ${stats.linksVisited}l ${stats.formsFound}f ${stats.buttonsFound}b`);
 
   return lines.join("\n");
@@ -559,7 +504,6 @@ if (import.meta.main) {
     [],
     { headingsFound: 1, linksVisited: 0, formsFound: 0, buttonsFound: 0 },
     "explore",
-    0,
     0
   ));
 }

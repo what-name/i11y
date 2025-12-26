@@ -34,7 +34,6 @@ export interface AuditState {
     buttonsFound: number;
   };
   goal: string;
-  currentMilestone: number;
   stuckCounter: number;
   previousAnnouncement: string;
 }

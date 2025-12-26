@@ -68,7 +68,6 @@ test.describe("Accessibility Audit", () => {
       issuesReported: [],
       stats: { headingsFound: 0, linksVisited: 0, formsFound: 0, buttonsFound: 0 },
       goal: AUDIT_GOAL,
-      currentMilestone: 0,
       stuckCounter: 0,
       previousAnnouncement: "",
     };
@@ -241,7 +240,6 @@ Listen to the first announcement and decide your first action.` }
         auditState.issuesReported,
         auditState.stats,
         AUDIT_GOAL,
-        auditState.currentMilestone,
         auditState.stuckCounter
       );
       messages.push({ role: "user", content: userMessage });
@@ -454,7 +452,7 @@ function getVoiceOverKeyCombo(command: string, key?: string): string {
     // Element-specific navigation
     "findNextButton": "B",  // Quick Nav single-key
     "findPreviousButton": "Shift+B",  // Quick Nav reverse
-    "findNextTextField": "R",  // Quick Nav single-key (R = text field, NOT E)
+    "findNextTextField": "E",  // Quick Nav single-key (E = edit field/text input)
     "findNextCheckbox": "VO+Command+J",  // No Quick Nav for checkbox, use form control
     "findNextRadioGroup": "VO+Command+J",  // No Quick Nav for radio, use form control
     // "findNextLandmark": "DISABLED",  // No reliable command without Rotor
@@ -562,8 +560,8 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
       await voiceOver.press("Shift+b");
       break;
     case "findNextTextField":
-      // Quick Nav: R = text field (NOT E)
-      await voiceOver.press("r");
+      // Quick Nav: E = edit field (text inputs)
+      await voiceOver.press("e");
       break;
     case "findNextCheckbox":
       // No Quick Nav for checkbox specifically - use form control (VO+Cmd+J)
