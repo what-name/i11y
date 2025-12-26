@@ -186,7 +186,7 @@ Listen to the first announcement and decide your first action.` }
       } else {
         // No speech content at all (empty array or all empty strings)
         noChangeDetected = true;
-        heard = `[No speech detected] Your last action executed but VoiceOver did not announce anything. ${getFocusInfo()} This typically means: (1) the action succeeded silently (e.g., dialog dismissed with sound effect), (2) nothing happened (wrong element type), or (3) you're on an element with no spoken label. Continue based on your intent and the current focus position.`;
+        heard = `[No speech detected] Your last action executed but VoiceOver did not announce anything. This typically means: (1) the action succeeded silently (e.g., button activated, dialog dismissed), (2) nothing happened (wrong element type), or (3) you're on an element with no spoken label. If you just activated a button or pressed a key, the element may have been successfully dismissed - try navigating forward to discover your new location.`;
       }
 
       console.log(`👂 Heard: "${heard}"`);
@@ -503,76 +503,75 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
       await voiceOver.previous();
       break;
     case "act":
-      // Use capture: "initial" - captures first phrase, doesn't wait for stabilization
-      // This prevents hanging when clicking elements that disappear (e.g., dialog close buttons)
-      await voiceOver.act({ capture: "initial" });
+      // Testing without capture: "initial" - timeout safety valve should prevent hangs
+      await voiceOver.act();
       break;
     case "interact":
-      // Use capture: "initial" - can hang waiting for stabilization in certain contexts
-      await voiceOver.interact({ capture: "initial" });
+      // Testing without capture: "initial" - timeout safety valve should prevent hangs
+      await voiceOver.interact();
       break;
     case "stopInteracting":
-      // Use capture: "initial" - can hang waiting for stabilization
-      await voiceOver.stopInteracting({ capture: "initial" });
+      // Testing without capture: "initial" - timeout safety valve should prevent hangs
+      await voiceOver.stopInteracting();
       break;
     case "press":
       if (key) {
-        // Use capture: "initial" - unpredictable effects, may cause elements to disappear
-        await voiceOver.press(key, { capture: "initial" });
+        // Testing without capture: "initial" - timeout safety valve should prevent hangs
+        await voiceOver.press(key);
       }
       break;
 
     // === KEYBOARD COMMANDS - Jump by element type ===
     case "findNextHeading":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextHeading, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextHeading);
       break;
     case "findPreviousHeading":
-      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousHeading, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousHeading);
       break;
     case "findNextLink":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextLink, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextLink);
       break;
     case "findPreviousLink":
-      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousLink, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousLink);
       break;
     case "findNextVisitedLink":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextVisitedLink, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextVisitedLink);
       break;
     case "findNextControl":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
       break;
     case "findPreviousControl":
-      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousControl, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findPreviousControl);
       break;
     case "findNextTable":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextTable, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextTable);
       break;
     case "findNextList":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextList, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextList);
       break;
     case "findNextGraphic":
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextGraphic, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextGraphic);
       break;
 
     // === ELEMENT-SPECIFIC NAVIGATION ===
     // Quick Nav single-keys where available (requires Quick Nav enabled: VO+Q)
     case "findNextButton":
-      await voiceOver.press("b", { capture: "initial" });
+      await voiceOver.press("b");
       break;
     case "findPreviousButton":
-      await voiceOver.press("Shift+b", { capture: "initial" });
+      await voiceOver.press("Shift+b");
       break;
     case "findNextTextField":
       // Quick Nav: R = text field (NOT E)
-      await voiceOver.press("r", { capture: "initial" });
+      await voiceOver.press("r");
       break;
     case "findNextCheckbox":
       // No Quick Nav for checkbox specifically - use form control (VO+Cmd+J)
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
       break;
     case "findNextRadioGroup":
       // No Quick Nav for radio specifically - use form control (VO+Cmd+J)
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
       break;
     // case "findNextLandmark":
     //   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
@@ -582,15 +581,15 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
     //   break;
     case "findNextFrame":
       // VO+Cmd+F
-      await voiceOver.perform(voiceOver.keyboardCommands.findNextFrame, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextFrame);
       break;
 
     // === PAGE NAVIGATION ===
     case "jumpToTop":
-      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaTop, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaTop);
       break;
     case "jumpToBottom":
-      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaBottom, { capture: "initial" });
+      await voiceOver.perform(voiceOver.keyboardCommands.moveToAreaBottom);
       break;
 
     // === ROTOR (commented out - not useful for agent, requires interactive navigation) ===

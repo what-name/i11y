@@ -14,7 +14,7 @@
   "dependencies": {
     "@axe-core/playwright": "^4.11.0",
     "@cerebras/cerebras_cloud_sdk": "^1.0.0",
-    "@guidepup/guidepup": "^0.24.0",
+    "@guidepup/guidepup": "https://github.com/what-name/guidepup.git#i11y",
     "@guidepup/playwright": "^0.14.2",
     "@playwright/test": "^1.57.0",
     "dotenv": "^17.2.3",
