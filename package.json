@@ -9,7 +9,7 @@
     "audit:legacy": "bun src/index.js",
     "axe": "bun src/axeAudit.js",
     "setup:mac": "npx @guidepup/setup",
-    "setup:win": "npx @guidepup/setup"
+    "setup:win": "npx @guidepup/setup",
   },
   "dependencies": {
     "@axe-core/playwright": "^4.11.0",
