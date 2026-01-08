@@ -482,9 +482,12 @@ async function executeNavigateCommand(voiceOver: any, command: string, key?: str
     await executeNavigateCommandInner(voiceOver, command, key);
   } catch (e: any) {
     // Check if it's a "command doesn't exist" error from VoiceOver
-    if (e?.message?.includes("Command does not exist") || e?.message?.includes("Command failed")) {
-      console.log(`   ⚠️ Command "${command}" not available on this macOS version`);
-      // Don't rethrow - just log and continue
+    if (e?.message?.includes("Command does not exist")) {
+      console.log(`   ⚠️ Command "${command}" does not exist on this macOS version. Error: ${e.message || "unknown error"}`);
+      return;
+    }
+    if (e?.message?.includes("Command failed")) {
+      console.log(`   ⚠️ Command "${command}" failed to execute. Error: ${e.message || "unknown error"}`);
       return;
     }
     throw e; // Rethrow other errors

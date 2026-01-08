@@ -276,6 +276,35 @@ BAD: Focus stays on trigger button (user doesn't know modal opened)
 TERRIBLE: Focus moves to body (user is completely lost)
 ```
 
+**Modal/Dialog Dismissed (e.g., Cookie Banner):**
+```
+GOOD: Focus returns to trigger element, announcement confirms new location
+BAD: Focus returns but nothing announced (user must explore to find position)
+TERRIBLE: Silence - no announcement at all (user completely disoriented)
+```
+
+**Critical Insight: Silence After Action = Accessibility Issue**
+
+When a user activates a button and hears **nothing** in response:
+
+1. This is NOT "probably worked, move on"
+2. This IS a WCAG violation:
+   - **2.4.3 Focus Order** - Focus must move predictably and be announced
+   - **4.1.3 Status Messages** - Status changes must be communicated
+3. Real blind users experience this as complete disorientation
+
+**Example from real testing:**
+```
+User: Clicks "Accept All" on cookie banner
+VoiceOver: [7.9 seconds of silence]
+User: "Did it work? Where am I now? What happened?"
+```
+
+**Agent Design Implication:** When an agent's action produces no VoiceOver output:
+- Report it as an accessibility issue FIRST
+- THEN continue navigating to reorient
+- Don't assume "probably worked" - the silence IS the bug
+
 **Form Submission**:
 ```
 GOOD: Focus moves to success message or error summary
@@ -352,6 +381,59 @@ Accessible: <img alt="Product photo showing red dress">
 NOISY: "red-dress-product-image-2023-final-v2.jpg, image" (filename as alt)
 SILENT: "" (decorative, role="presentation" or alt="")
 ```
+
+### Critical Distinction: Sequential Context vs Accessible Name
+
+**This is one of the most misunderstood aspects of accessibility testing.**
+
+When navigating sequentially (arrow keys, H/L/B jumps), VoiceOver announces **surrounding context** to be helpful. But this context is NOT necessarily the element's **accessible name**.
+
+**Example - Card Pattern:**
+
+```html
+<article class="card">
+  <h3>Acme Corp Case Study</h3>
+  <p>Cloud migration project...</p>
+  <a href="/acme-case-study">MORE DETAILS</a>   <!-- Link accessible name = "MORE DETAILS" only -->
+</article>
+```
+
+**What you hear navigating to the link:**
+> "Acme Corp Case Study, Cloud migration project, MORE DETAILS link"
+
+**What appears in Links List (Rotor VO+U → Links):**
+> "MORE DETAILS"
+
+**The Links List is the acid test.** It shows the accessible name stripped of surrounding context.
+
+**Why this matters:**
+- WCAG 2.4.4 requires link purpose from text **OR** programmatically determined context
+- VoiceOver's helpful context during navigation ≠ programmatic association
+- Only specific relationships count: same sentence, paragraph, list item, table cell, or table header
+
+**Full-Card Link Pattern (NOT a violation):**
+
+```html
+<a class="card" href="/acme-case-study">           <!-- ENTIRE card is the link -->
+  <h3>Acme Corp Case Study</h3>
+  <p>Cloud migration project...</p>
+  <span class="cta">More details</span>
+</a>
+```
+
+**What you hear:** Same as above
+**What appears in Links List:** "Acme Corp Case Study Cloud migration project More details"
+**Verdict:** NOT a WCAG 2.4.4 violation - the full content IS the accessible name
+
+**How to verify (for agent/tester):**
+1. Use Links List (VO+U → Links) to see accessible names without context
+2. If same text appears repeatedly with no distinction → likely issue
+3. If full card content appears → full-card link pattern, OK
+4. If uncertain, check HTML structure
+
+**Agent Design Implication:** An agent using only sequential navigation CANNOT definitively assess WCAG 2.4.4 violations. It needs either:
+- Rotor/Links List access (currently not implemented), or
+- DOM verification as supplementary check
 
 ### Red Flag Announcements
 
@@ -490,6 +572,48 @@ Q: Is this content or UI chrome?
 
 ---
 
+## The Pattern-Matching Trap
+
+**Warning for accessibility testers and AI agents:**
+
+It's tempting to apply accessibility rules as simple pattern matches:
+- "Generic link text = bad"
+- "Multiple identical links = violation"
+- "Heading skip = error"
+
+But accessibility is about **user experience**, not pattern matching. Every rule has context.
+
+### Examples of False Positives
+
+**"Read more" links:**
+- Pattern match says: "Generic text = WCAG 2.4.4 violation"
+- Reality: If link is inside `<a>` wrapping full card, accessible name includes all card text = NOT a violation
+
+**Heading level skip (H2 → H4):**
+- Pattern match says: "Skipped H3 = violation"
+- Reality: WCAG 1.3.1 doesn't require sequential levels, just logical structure. May be intentional (H3 reserved for subsections that don't exist here)
+
+**Button with no visible text:**
+- Pattern match says: "No text = unlabeled button"
+- Reality: May have `aria-label`, `aria-labelledby`, or `<title>` providing accessible name
+
+### The Investigation Process
+
+Before reporting an issue:
+
+1. **Hear the announcement** - What does the screen reader actually say?
+2. **Consider context** - Is there surrounding structure that provides meaning?
+3. **Check with Rotor/Lists** - What appears when stripped of sequential context?
+4. **Verify structure** - If uncertain, check DOM to confirm programmatic relationships
+5. **Assess user impact** - Can a blind user complete their task despite this pattern?
+
+**Agent Design Implication:** Agents should be configured with:
+- **Suspicious mindset** - Notice potential issues
+- **Investigation capability** - Verify before reporting
+- **Confidence levels** - "Likely issue" vs "Confirmed issue"
+
+---
+
 ## Issue Reporting: Writing Like a Blind User Would Complain
 
 When your agent reports issues, frame them as user impact:
@@ -554,3 +678,6 @@ This skill synthesizes research from:
 - [W3C Inaccessibility of CAPTCHA](https://www.w3.org/TR/turingtest/)
 - [Apple VoiceOver User Guide](https://support.apple.com/guide/voiceover/)
 - [NVDA User Guide](https://www.nvaccess.org/files/nvda/documentation/userGuide.html)
+- [W3C Technique ARIA7: Using aria-labelledby for link purpose](https://www.w3.org/WAI/WCAG21/Techniques/aria/ARIA7)
+- [Inclusive Components: Cards](https://inclusive-components.design/cards/)
+- i11y Project Real-World Testing (December 2025): nordcloud.com audit revealed distinction between VoiceOver sequential context vs accessible name, full-card link patterns, and silence-after-action as accessibility issues
