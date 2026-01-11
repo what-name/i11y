@@ -28,6 +28,7 @@ const AUDIT_URL = process.env.AUDIT_URL || "https://example.com";
 const AUDIT_GOAL = (process.env.AUDIT_GOAL || "explore") as AuditGoal;
 const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const ALLEGATIONS = process.env.ALLEGATIONS || "";
+const SITE_CONTEXT = process.env.SITE_CONTEXT || "";  // Optional: "Women's fashion e-commerce site selling dresses and clothing"
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "30");
 const MODEL_ID = process.env.MODEL_ID || "qwen-3-235b-a22b-instruct-2507";
 
@@ -83,8 +84,8 @@ test.describe("Accessibility Audit", () => {
       previousAnnouncement: "",
     };
 
-    // Initialize precise memory for pattern-based thinking
-    const preciseMemory = new PreciseMemory(5);
+    // Initialize precise memory for pattern-based thinking (10 steps for better pattern recognition)
+    const preciseMemory = new PreciseMemory(10);
 
     // Initialize interaction log
     const logPath = path.join(evidencePath, "interaction_log.md");
@@ -268,10 +269,24 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         stuckWarning
       );
 
+      const thinkingSystemPrompt = buildThinkingSystemPrompt(AUDIT_MODE, AUDIT_GOAL, ALLEGATIONS, SITE_CONTEXT);
       const thinkingMessages = [
-        { role: "system", content: buildThinkingSystemPrompt(AUDIT_MODE) },
+        { role: "system", content: thinkingSystemPrompt },
         { role: "user", content: thinkingUserPrompt }
       ];
+
+      // DEBUG: Log full thinking context on first step
+      if (step === 1) {
+        console.log(`\n${"=".repeat(60)}`);
+        console.log(`📋 THINKING SYSTEM PROMPT (${thinkingSystemPrompt.length} chars):`);
+        console.log(`${"=".repeat(60)}`);
+        console.log(thinkingSystemPrompt);
+        console.log(`\n${"=".repeat(60)}`);
+        console.log(`📋 THINKING USER PROMPT:`);
+        console.log(`${"=".repeat(60)}`);
+        console.log(thinkingUserPrompt);
+        console.log(`${"=".repeat(60)}\n`);
+      }
 
       let thinkingResult: ThinkingResult | null = null;
       let thinkingRaw = "";

@@ -15,13 +15,13 @@
 export type AuditGoal = "explore" | "checkout" | "login" | "form" | "search" | "test_commands";
 export type AuditMode = "audit" | "defense" | "vpat";
 
-interface GoalConfig {
+export interface GoalConfig {
   description: string;
   success_indicators: string[];
   failure_indicators: string[];
 }
 
-const GOAL_CONFIGS: Record<AuditGoal, GoalConfig> = {
+export const GOAL_CONFIGS: Record<AuditGoal, GoalConfig> = {
   explore: {
     description: "Explore the page structure and identify accessibility issues.",
     success_indicators: ["main", "content", "heading level 1"],
@@ -388,6 +388,33 @@ You click "Add to Cart" but hear nothing. Did it work? The site
 failed to announce the change. Try navigating to the cart to verify,
 or look for a live region that might have updated silently.
 
+=== CRITICAL: DO NOT EXIT WEB CONTENT ===
+
+**NEVER use stopInteracting unless you previously used interact to enter something.**
+
+VoiceOver often says "To exit this web area, press Control-Option-Shift-Up Arrow" -
+DO NOT FOLLOW THIS INSTRUCTION. It exits to browser chrome (back/forward buttons),
+not to main page content. You will lose the page entirely.
+
+If you hear "Out of [site name] web content" - you've made a mistake and left the page.
+Use \`interact\` immediately to re-enter, or \`refreshPage\` to recover.
+
+**To escape frames/popups, use these instead:**
+- \`press key=Escape\` - Dismiss popups/modals
+- \`findNextHeading\` or \`findNextLink\` - Jump past the current area
+- \`jumpToTop\` then \`next\` - Reset position and explore
+- \`refreshPage\` - Nuclear option if truly stuck
+
+=== AVOID USELESS LINKS ===
+
+**NEVER click these links - they waste steps:**
+- "Terms of Service", "Privacy Policy", "Legal" - footer junk
+- "Opens in new tab" or "Opens new window" - will lose your place
+- "Cookie Policy", "Accessibility Statement" - not your goal
+- Links that contain "terms", "privacy", "policy", "legal"
+
+If you find yourself on a Terms/Privacy page, use \`refreshPage\` immediately.
+
 === MINDSET ===
 
 - You are NOT looking for problems. You are trying to SUCCEED.
@@ -585,9 +612,14 @@ When done (goal achieved OR blocked), call \`finish_audit\` with summary.`;
 }
 
 // =============================================================================
-// Main prompt builder
+// Main prompt builder (DEPRECATED - use buildThinkingSystemPrompt in thinkingPrompt.ts)
 // =============================================================================
 
+/**
+ * @deprecated Use buildThinkingSystemPrompt() from thinkingPrompt.ts instead.
+ * This function is no longer called by the main agent loop.
+ * Kept for reference and potential CLI self-test usage.
+ */
 export function buildSystemPrompt(
   goal: AuditGoal = "explore",
   mode: AuditMode = "audit",

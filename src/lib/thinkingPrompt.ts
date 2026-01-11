@@ -9,8 +9,8 @@
  * - Executor: Minimal context, ALL tools, tool_choice: "required"
  */
 
-import type { AuditGoal, AuditMode } from "./prompts.js";
-import { HARNESS_BASE, AUDIT_NAVIGATION_STRATEGY, DEFENSE_NAVIGATION_PRINCIPLES } from "./prompts.js";
+import type { AuditGoal, AuditMode, GoalConfig } from "./prompts.js";
+import { HARNESS_BASE, AUDIT_NAVIGATION_STRATEGY, DEFENSE_NAVIGATION_PRINCIPLES, GOAL_CONFIGS } from "./prompts.js";
 
 // =============================================================================
 // Types
@@ -83,14 +83,166 @@ Examples:
 
 /**
  * Build the SYSTEM prompt for the thinking LLM.
- * Includes full HARNESS_BASE + navigation principles + role definition.
+ * Includes full HARNESS_BASE + navigation principles + goal section + role definition.
  */
-export function buildThinkingSystemPrompt(mode: AuditMode): string {
+export function buildThinkingSystemPrompt(
+  mode: AuditMode,
+  goal: AuditGoal,
+  allegations?: string,
+  siteDescription?: string
+): string {
   const navigationKnowledge = mode === "defense"
     ? DEFENSE_NAVIGATION_PRINCIPLES
     : AUDIT_NAVIGATION_STRATEGY;
 
-  return HARNESS_BASE + navigationKnowledge + THINKING_ROLE;
+  // Build goal-specific section
+  const goalSection = buildGoalSection(goal, mode, allegations, siteDescription);
+
+  return HARNESS_BASE + navigationKnowledge + goalSection + THINKING_ROLE;
+}
+
+// =============================================================================
+// Goal Section Builder - adds goal-specific context to thinking prompt
+// =============================================================================
+
+function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string, siteDescription?: string): string {
+  const config = GOAL_CONFIGS[goal] || GOAL_CONFIGS.explore;
+
+  // Site context section (if provided)
+  const siteContext = siteDescription
+    ? `\n=== ABOUT THIS WEBSITE ===\n\n${siteDescription}\n\nUse this context to identify relevant content (products, navigation, etc.).\n`
+    : "";
+
+  // Defense mode: include allegations and defense framing
+  if (mode === "defense") {
+    return siteContext + buildDefenseGoalSection(goal, config, allegations);
+  }
+
+  // Checkout goal: include e-commerce mental model
+  if (goal === "checkout") {
+    return siteContext + buildCheckoutGoalSection(config);
+  }
+
+  // Other goals: standard section
+  return siteContext + buildStandardGoalSection(goal, config);
+}
+
+function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, allegations?: string): string {
+  const allegationSection = allegations ? `
+=== YOUR MISSION: DISPROVE THIS ALLEGATION ===
+
+The plaintiff claims: "${allegations}"
+
+YOUR TASK: Prove them wrong by completing your goal (${goal}).
+
+IMPORTANT: If the allegation mentions specific items, features, or pages,
+prioritize finding and interacting with THOSE SPECIFIC things.
+When you see navigation elements related to what's alleged, choose them.
+
+SUCCESS = Complete the task using the specific items mentioned in the allegation.
+` : "";
+
+  return `
+${allegationSection}
+=== YOUR GOAL: ${goal.toUpperCase()} (DEFENSE MODE) ===
+
+${config.description}
+
+**CRITICAL**: You are proving this site IS accessible. Your successful navigation is LEGAL EVIDENCE.
+
+**SUCCESS**: Complete the task. Document your navigation path as evidence of accessibility.
+
+**ONLY declare inaccessible if**: You have tried semantic commands, Tab navigation, AND next traversal,
+and none could make progress. Explain what you tried.
+
+When done: Call finish_audit with goal_achieved: true/false and detailed summary.`;
+}
+
+function buildCheckoutGoalSection(config: GoalConfig): string {
+  return `
+=== YOUR GOAL: CHECKOUT ===
+
+${config.description}
+
+=== E-COMMERCE MENTAL MODEL ===
+
+**YOUR MINDSET**: You're an expert blind shopper testing if checkout WORKS. Speed matters.
+- Pick the FIRST product you encounter - don't browse or compare
+- Use test data for forms (test@example.com, 555-1234, Test User, 12345)
+- Goal: Reach "Order Confirmed" or similar success message
+
+**HOW TO RECOGNIZE ACTUAL PRODUCTS** (critical!):
+
+Products are announced with:
+- A NAME that sounds like clothing/item: "Silk Blouse", "Wool Coat", "Leather Bag"
+- Often followed by PRICE: "$299", "USD 150", "EUR 89"
+- Sometimes with SIZE or COLOR options nearby
+
+Products are NOT:
+- "VIEW DETAILS" alone (this is a generic link, could be anything)
+- "Terms of Service", "Privacy Policy", "Returns" - these are footer/policy links
+- "Sign Up", "Subscribe", "Newsletter" - these are marketing
+- Headings about "Shipping", "Returns", "Holiday Sale" - these are info, not products
+
+**PRODUCT NAVIGATION STRATEGY**:
+1. Use \`findNextLink\` repeatedly to scan link text
+2. Listen for NAMES (not generic actions like "View" or "Shop")
+3. When you hear something that sounds like an item name WITH a price, that's a product
+4. If you hear "Shop [Category]" or "View All [Category]", click it to reach product listings
+
+**COMMON E-COMMERCE PATTERNS**:
+
+WHERE THINGS TYPICALLY LIVE:
+- **Cart/Basket**: Usually in header (top right), announced as "Cart (N items)" or "Shopping bag"
+- **Product Listings**: After navigation, as links with item names
+- **Prices**: Listen for "$", "EUR", "price"
+- **Add to Cart**: On product detail page - BUT often a LINK not a button!
+- **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout"
+
+**CRITICAL: "Buy" is usually a LINK, not a button!**
+Most e-commerce sites implement "Buy", "Add to Cart", "Shop Now" as styled <a> links.
+- If findNextButton doesn't find purchase options, use findNextLink
+- Listen for links containing: "Buy", "Add to", "Shop", "Order", "Get"
+- Don't assume purchase CTAs are buttons - try BOTH link and button navigation
+
+**NAVIGATION PRIORITY FOR SHOPPING:**
+1. FIRST: findNextLink - finds "Buy", "Shop", "Add to Cart" (most CTAs are links)
+2. SECOND: findNextHeading - finds product sections
+3. LAST: findNextButton - only finds page actions (menus, modals, carousels)
+
+If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
+you're in a carousel - STOP using findNextButton and switch to findNextLink.
+
+TYPICAL E-COMMERCE FLOW:
+1. Find shop/category link: "Shop All", "Women", "New Arrivals", "Dresses"
+2. Find product link: Listen for actual product NAME with price
+3. Click product to view details
+4. Find and click "Add to Cart" button
+5. Go to cart: Look for "Cart" link
+6. Start checkout: Find "Checkout" button
+
+**SUCCESS**: Call finish_audit when you hear order confirmation.
+**BLOCKERS**: If stuck after trying multiple navigation methods, report and finish.`;
+}
+
+function buildStandardGoalSection(goal: AuditGoal, config: GoalConfig): string {
+  return `
+=== YOUR GOAL: ${goal.toUpperCase()} ===
+
+${config.description}
+
+YOUR APPROACH:
+1. Handle any dialogs/banners first (accept cookies if asked)
+2. Orient yourself - find main content area
+3. Work systematically toward your goal
+
+LISTEN FOR SUCCESS:
+${config.success_indicators.map(s => `- "${s}"`).join("\n")}
+
+WATCH FOR PROBLEMS:
+${config.failure_indicators.map(f => `- "${f}"`).join("\n")}
+
+When done (goal achieved OR blocked), call finish_audit with summary.`;
 }
 
 // =============================================================================
@@ -158,9 +310,9 @@ Think through this step by step:
    Consider: What would get me closer to my goal from here?
 
 Think through these questions naturally, then state your decision.
-End your thinking with: "I will use: [command]" where command is one of:
-next, previous, act, interact, stopInteracting, findNextHeading, findNextLink,
-findNextButton, findNextControl, press (with key), jumpToTop, refreshPage, etc.`;
+End with: DECISION: [command]
+
+Examples: DECISION: findNextHeading, DECISION: act, DECISION: press key=Tab`;
 }
 
 // =============================================================================
@@ -168,11 +320,6 @@ findNextButton, findNextControl, press (with key), jumpToTop, refreshPage, etc.`
 // =============================================================================
 
 function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
-  // Defense mode always uses the cart goal to prove accessibility
-  if (mode === "defense") {
-    return "PROVE THIS SITE IS ACCESSIBLE: Add any TWO items to the shopping cart";
-  }
-
   const goals: Record<AuditGoal, string> = {
     explore: "Explore the page to understand its structure and identify any accessibility issues",
     checkout: "Find a product, add it to cart, and proceed toward checkout",
@@ -182,6 +329,11 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
     test_commands: "Systematically test each VoiceOver command",
   };
 
+  // Defense mode: add defense framing to the actual goal
+  if (mode === "defense") {
+    return `PROVE THIS SITE IS ACCESSIBLE: ${goals[goal]}`;
+  }
+
   return goals[goal];
 }
 
@@ -190,64 +342,64 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
 // =============================================================================
 
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
-  // Defense mode always focuses on adding items to cart
-  if (mode === "defense") {
-    return `To add TWO items to cart, I need to:
-   - Find products (look for product names, prices, "shop", "collection", "new arrivals")
-   - Click on a product link to view it
-   - Find and click "Add to Cart", "Add to Bag", or similar button
-   - Repeat for a second product
-
-   When I hear something that sounds like a product name or shopping link, click it!
-   After adding first item, navigate to find another product.
-   Success = two items in cart.`;
-  }
-
-  if (goal === "checkout") {
-    return `For checkout, I need to:
+  // Get base context for the goal
+  const contexts: Record<AuditGoal, string> = {
+    checkout: `For checkout, I need to:
    - Find ANY product (look for product names, prices, "shop", "collection" links)
    - Click on a product to view it
    - Find and click "Add to Cart" or similar
    - Find the cart and proceed to checkout
 
    If I hear a product name or shopping-related link, I should probably click it.
-   If I'm stuck, I should try heading navigation to find product sections.`;
-  }
+   If I'm stuck, I should try heading navigation to find product sections.`,
 
-  if (goal === "login") {
-    return `For login, I need to:
+    login: `For login, I need to:
    - Find the login link or button
    - Find the username/email and password fields
    - Enter credentials and submit
 
-   If I hear "login", "sign in", or form fields, I'm on the right track.`;
-  }
+   If I hear "login", "sign in", or form fields, I'm on the right track.`,
 
-  if (goal === "form") {
-    return `For forms, I need to:
+    form: `For forms, I need to:
    - Find form fields (text inputs, checkboxes, etc.)
    - Fill them out using type_text
    - Find and click the submit button
 
-   If I hear form labels or input fields, I should interact with them.`;
-  }
+   If I hear form labels or input fields, I should interact with them.`,
 
-  if (goal === "search") {
-    return `For search, I need to:
+    search: `For search, I need to:
    - Find the search input field
    - Type a search query
    - Submit and verify results appear
 
-   Search is often in the header/navigation area.`;
-  }
+   Search is often in the header/navigation area.`,
 
-  // Default for explore
-  return `For exploration, I should:
+    explore: `For exploration, I should:
    - Navigate through the page structure using headings
    - Check that interactive elements are properly labeled
    - Note any accessibility issues I encounter
 
-   Use heading navigation to understand page structure efficiently.`;
+   Use heading navigation to understand page structure efficiently.`,
+
+    test_commands: `For command testing, I should:
+   - Systematically test each VoiceOver command
+   - Note which commands work and which fail
+   - Document any hangs or errors
+
+   Test methodically through all available navigation commands.`,
+  };
+
+  const baseContext = contexts[goal] || contexts.explore;
+
+  // Defense mode: add defense framing
+  if (mode === "defense") {
+    return `${baseContext}
+
+   **DEFENSE MODE**: Every successful action is legal evidence. Document what worked.
+   If stuck, try multiple methods (semantic, Tab, next) before declaring failure.`;
+  }
+
+  return baseContext;
 }
 
 // =============================================================================
@@ -260,8 +412,9 @@ function formatMemory(memory: MemoryEntry[]): string {
   }
 
   return memory.map(m => {
-    const status = m.changed ? "→ changed" : "→ NO CHANGE";
-    return `${m.step}. ${m.action} ${status}\n   Heard: "${m.heard}"`;
+    const heardShort = m.heard.length > 80 ? m.heard.slice(0, 80) + "..." : m.heard;
+    const status = m.changed ? "" : " (no change)";
+    return `${m.step}. ${m.action}${status} → "${heardShort}"`;
   }).join("\n");
 }
 

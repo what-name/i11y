@@ -30,8 +30,26 @@ bun run axe apple.com --max-pages 20
 bun run axe nordcloud.com --lang de
 
 # Deep AI audit (requires macOS + VoiceOver enabled)
-bun run audit https://example.com
+AUDIT_URL="https://example.com" bun run audit
+
+# Defense mode - prove site IS accessible (for ADA lawsuit response)
+AUDIT_URL="https://shop.com" AUDIT_MODE="defense" AUDIT_GOAL="checkout" \
+ALLEGATIONS="1. Cannot add items to cart 2. Checkout inaccessible" \
+bun run audit
 ```
+
+### Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `AUDIT_URL` | Target URL (required) | - |
+| `AUDIT_GOAL` | Task goal: explore, checkout, login, form, search | explore |
+| `AUDIT_MODE` | Mode: audit, defense, vpat | audit |
+| `MAX_STEPS` | Maximum navigation steps | 30 |
+| `ALLEGATIONS` | Lawsuit allegations to test (defense mode) | - |
+| `SITE_CONTEXT` | Optional site description for agent context | - |
+| `MODEL_ID` | LLM model override | qwen-3-235b-a22b |
+| `CEREBRAS_API_KEY` | API key (in .env file) | Required |
 
 ## Architecture
 
@@ -54,7 +72,8 @@ bun run audit https://example.com
 *   **Browser:** Playwright (WebKit for macOS, Chromium for Axe mode)
 *   **Static Analysis:** @axe-core/playwright
 *   **Screen Reader:** @guidepup/guidepup (real VoiceOver/NVDA)
-*   **LLM:** Cerebras Cloud SDK (gpt-oss-120b)
+*   **LLM:** Cerebras Cloud SDK (qwen-3-235b-a22b-instruct-2507)
+*   **Architecture:** Two-phase Thinking→Executor LLM pattern
 
 ## Current Limitations
 
@@ -88,15 +107,21 @@ The agent does not use VoiceOver Rotor (requires interactive menu navigation) or
 - [x] Evidence collection (video, logs, findings)
 - [x] VoiceOver timing and initialization (solved Dec 2025)
 - [x] Guidepup queue poisoning fix (solved Dec 2025)
+- [x] Two-phase Thinking→Executor LLM architecture (Jan 2026)
+- [x] Defense mode with allegations support (Jan 2026)
+- [x] Bad site pattern recognition (Jan 2026)
 
 **In Progress:**
-- [ ] Improve agent context awareness after page navigation
-- [ ] Standardize agent navigation patterns
+- [ ] Agent recovery optimization (reduce steps stuck in traps)
+- [x] Allegation-guided navigation (agent references specific items from allegations)
+- [x] Link priority for e-commerce (findNextLink before findNextButton for CTAs)
+- [x] Improved agent memory (10 steps with cleaner format)
 
 **Future:**
 - [ ] Vision capability for 1.4.10 Reflow, 1.4.11 Non-text Contrast
 - [ ] API/Queue for batch processing
 - [ ] Telegram bot interface
+- [ ] Critic/evaluator LLM for finding validation
 
 ## macOS Setup (Required for AI Agent)
 
