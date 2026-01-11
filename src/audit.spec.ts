@@ -17,13 +17,15 @@ import {
   type AuditState 
 } from "./lib/evidence.js";
 import { TOOLS } from "./lib/tools.js";
-import { buildSystemPrompt, formatStateMessage, type AuditGoal } from "./lib/prompts.js";
+import { buildSystemPrompt, formatStateMessage, type AuditGoal, type AuditMode } from "./lib/prompts.js";
 import fs from "fs/promises";
 import path from "path";
 
 // Configuration from environment
 const AUDIT_URL = process.env.AUDIT_URL || "https://example.com";
 const AUDIT_GOAL = (process.env.AUDIT_GOAL || "explore") as AuditGoal;
+const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
+const ALLEGATIONS = process.env.ALLEGATIONS || "";
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "30");
 const MODEL_ID = process.env.MODEL_ID || "gpt-oss-120b";
 
@@ -50,10 +52,17 @@ test.describe("Accessibility Audit", () => {
     await ensureEvidenceDir(evidencePath);
     
     console.log(`\n${"=".repeat(60)}`);
-    console.log(`🚀 i11y Accessibility Audit`);
+    console.log(`🚀 i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"}`);
     console.log(`${"=".repeat(60)}`);
     console.log(`🌐 URL: ${AUDIT_URL}`);
     console.log(`🎯 Goal: ${AUDIT_GOAL}`);
+    console.log(`🛡️ Mode: ${AUDIT_MODE}`);
+    if (AUDIT_MODE === "defense" && ALLEGATIONS) {
+      console.log(`📋 Allegations to test:`);
+      ALLEGATIONS.split(/\d+\./).filter(a => a.trim()).forEach((a, i) => {
+        console.log(`   ${i + 1}. ${a.trim()}`);
+      });
+    }
     console.log(`📊 Max steps: ${MAX_STEPS}`);
     console.log(`🤖 Model: ${MODEL_ID}`);
     console.log(`📁 Evidence: ${evidencePath}`);
@@ -74,13 +83,14 @@ test.describe("Accessibility Audit", () => {
 
     // Initialize interaction log
     const logPath = path.join(evidencePath, "interaction_log.md");
-    await fs.writeFile(logPath, `# i11y Accessibility Audit Log
+    await fs.writeFile(logPath, `# i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"} Log
 
 **Target:** ${AUDIT_URL}
 **Goal:** ${AUDIT_GOAL}
+**Mode:** ${AUDIT_MODE}
 **Screen Reader:** VoiceOver (macOS)
 **Date:** ${new Date().toISOString()}
-
+${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${ALLEGATIONS}\n` : ""}
 ---
 
 `);
@@ -122,7 +132,7 @@ test.describe("Accessibility Audit", () => {
 
     // Initialize LLM conversation
     const messages: LLMMessage[] = [
-      { role: "system", content: buildSystemPrompt(AUDIT_GOAL) },
+      { role: "system", content: buildSystemPrompt(AUDIT_GOAL, AUDIT_MODE, ALLEGATIONS) },
       { role: "user", content: `Target URL: ${AUDIT_URL}
 
 VoiceOver has just entered the web content area. Your first announcement will tell you where you are.
@@ -294,17 +304,30 @@ Listen to the first announcement and decide your first action.` }
               console.log(`   ⚠️ clearSpokenPhraseLog failed, continuing`);
             }
 
-            // Execute the navigation command
-            await executeNavigateCommand(voiceOver, args.command, args.key);
+            // Special handling for refreshPage - needs page object
+            if (args.command === "refreshPage") {
+              console.log(`   🔄 Refreshing page...`);
+              await page.reload({ waitUntil: "load" });
+              // Wait for page to stabilize and VoiceOver to catch up
+              await new Promise(resolve => setTimeout(resolve, 2000));
+              messages.push({
+                role: "tool",
+                tool_call_id: toolCall.id,
+                content: "Page refreshed. VoiceOver should re-announce the page. Listen for new announcements.",
+              });
+            } else {
+              // Execute the navigation command
+              await executeNavigateCommand(voiceOver, args.command, args.key);
 
-            // Small delay to let VoiceOver settle and complete its announcement
-            await new Promise(resolve => setTimeout(resolve, 150));
+              // Small delay to let VoiceOver settle and complete its announcement
+              await new Promise(resolve => setTimeout(resolve, 150));
 
-            messages.push({
-              role: "tool",
-              tool_call_id: toolCall.id,
-              content: "Command executed. Listen for the next announcement.",
-            });
+              messages.push({
+                role: "tool",
+                tool_call_id: toolCall.id,
+                content: "Command executed. Listen for the next announcement.",
+              });
+            }
 
           } else if (fn.name === "type_text") {
             actionLog = `type_text("${args.text}")`;
@@ -461,6 +484,8 @@ function getVoiceOverKeyCombo(command: string, key?: string): string {
     // Page navigation
     "jumpToTop": "VO+Home",
     "jumpToBottom": "VO+End",
+    // Recovery
+    "refreshPage": "Cmd+R",
     // Rotor (commented out - not useful for agent, requires interactive navigation)
     // "openRotor": "VO+U",
   };

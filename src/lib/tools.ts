@@ -51,7 +51,10 @@ export const TOOLS = [
               // === PAGE NAVIGATION ===
               "jumpToTop",             // Jump to top of page (VO+Home)
               "jumpToBottom",          // Jump to bottom of page (VO+End)
-              
+
+              // === RECOVERY ===
+              "refreshPage",           // Reload the page (Cmd+R) - nuclear option for stuck states
+
               // === ROTOR (commented out - not useful for agent) ===
               // "openRotor",          // Open VoiceOver rotor (VO+U)
             ],
@@ -93,8 +96,8 @@ export const TOOLS = [
         properties: {
           type: {
             type: "string",
-            enum: ["issue", "blocker", "observation", "pass"],
-            description: "Type of finding: issue (WCAG violation), blocker (prevents task), observation (note), pass (working correctly)",
+            enum: ["issue", "blocker", "observation", "pass", "evidence", "barrier"],
+            description: "Type of finding: issue (WCAG violation), blocker (prevents task), observation (note), pass (working correctly), evidence (defense: proves accessibility works), barrier (defense: confirms genuine obstacle)",
           },
           severity: {
             type: "string",
@@ -188,6 +191,8 @@ export type NavigateCommand =
   // Page navigation
   | "jumpToTop"
   | "jumpToBottom"
+  // Recovery
+  | "refreshPage"
   // Rotor (commented out)
   // | "openRotor"
   ;
