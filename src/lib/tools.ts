@@ -25,7 +25,7 @@ export const TOOLS = [
               "interact",          // Enter group/container (VO+Shift+Down)
               "stopInteracting",   // Exit group/container (VO+Shift+Up)
               "press",             // Press a specific key directly (Tab, Escape, Enter, etc.)
-              
+
               // === JUMP BY ELEMENT TYPE (Keyboard Commands) ===
               "findNextHeading",       // Jump to next heading (VO+Cmd+H)
               "findPreviousHeading",   // Jump to previous heading (VO+Cmd+Shift+H)
@@ -37,7 +37,7 @@ export const TOOLS = [
               "findNextTable",         // Jump to next table (VO+Cmd+T)
               "findNextList",          // Jump to next list (VO+Cmd+X)
               "findNextGraphic",       // Jump to next image (VO+Cmd+G)
-              
+
               // === ELEMENT-SPECIFIC NAVIGATION ===
               "findNextButton",        // Jump to next button (Quick Nav: B)
               "findPreviousButton",    // Jump to previous button (Quick Nav: Shift+B)
@@ -47,7 +47,7 @@ export const TOOLS = [
               // "findNextLandmark",   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
               // "findPreviousLandmark", // DISABLED - no reliable VoiceOver command for landmarks without Rotor
               "findNextFrame",         // Jump to next iframe (VO+Cmd+F)
-              
+
               // === PAGE NAVIGATION ===
               "jumpToTop",             // Jump to top of page (VO+Home)
               "jumpToBottom",          // Jump to bottom of page (VO+End)

@@ -17,7 +17,9 @@ import {
   type AuditState 
 } from "./lib/evidence.js";
 import { TOOLS } from "./lib/tools.js";
-import { buildSystemPrompt, formatStateMessage, type AuditGoal, type AuditMode } from "./lib/prompts.js";
+import { formatStateMessage, type AuditGoal, type AuditMode } from "./lib/prompts.js";
+import { buildThinkingSystemPrompt, buildThinkingPrompt, EXECUTOR_SYSTEM_PROMPT, detectStuckPattern, parseThinkingOutput, type ThinkingResult } from "./lib/thinkingPrompt.js";
+import { PreciseMemory } from "./lib/preciseMemory.js";
 import fs from "fs/promises";
 import path from "path";
 
@@ -27,7 +29,7 @@ const AUDIT_GOAL = (process.env.AUDIT_GOAL || "explore") as AuditGoal;
 const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const ALLEGATIONS = process.env.ALLEGATIONS || "";
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "30");
-const MODEL_ID = process.env.MODEL_ID || "gpt-oss-120b";
+const MODEL_ID = process.env.MODEL_ID || "qwen-3-235b-a22b-instruct-2507";
 
 // Types for LLM interaction
 interface ToolCall {
@@ -81,6 +83,9 @@ test.describe("Accessibility Audit", () => {
       previousAnnouncement: "",
     };
 
+    // Initialize precise memory for pattern-based thinking
+    const preciseMemory = new PreciseMemory(5);
+
     // Initialize interaction log
     const logPath = path.join(evidencePath, "interaction_log.md");
     await fs.writeFile(logPath, `# i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"} Log
@@ -130,19 +135,10 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
 
     console.log("✅ Agent starting - will handle whatever comes first (cookie banner, main content, etc.)");
 
-    // Initialize LLM conversation
+    // Initialize conversation history for logging (no longer sent to LLM directly)
     const messages: LLMMessage[] = [
-      { role: "system", content: buildSystemPrompt(AUDIT_GOAL, AUDIT_MODE, ALLEGATIONS) },
-      { role: "user", content: `Target URL: ${AUDIT_URL}
-
-VoiceOver has just entered the web content area. Your first announcement will tell you where you are.
-
-Remember:
-1. ORIENT FIRST - Determine where you are (cookie banner? navigation? main content?)
-2. HANDLE WHAT'S IN FRONT OF YOU - If it's a cookie banner/dialog, handle it naturally (accept/dismiss)
-3. THEN EXPLORE - Navigate to main content and begin your accessibility assessment
-
-Listen to the first announcement and decide your first action.` }
+      { role: "system", content: `[Thinking/Executor architecture - see thinkingPrompt.ts]` },
+      { role: "user", content: `Target: ${AUDIT_URL} | Goal: ${AUDIT_GOAL} | Mode: ${AUDIT_MODE}` }
     ];
 
     // Agent loop state
@@ -254,30 +250,95 @@ Listen to the first announcement and decide your first action.` }
       );
       messages.push({ role: "user", content: userMessage });
 
-      // E. ASK LLM TO DECIDE ACTION
-      console.log(`🤖 Thinking...`);
-      
+      // E. THINKING STEP - Full context, NO tools
+      console.log(`🧠 Thinking...`);
+
+      // Detect stuck patterns from precise memory
+      const stuckWarning = detectStuckPattern(preciseMemory.getAll());
+      if (stuckWarning) {
+        console.log(`   ⚠️ ${stuckWarning}`);
+      }
+
+      // Build thinking messages - FULL context, NO tools
+      const thinkingUserPrompt = buildThinkingPrompt(
+        heard,
+        AUDIT_GOAL,
+        AUDIT_MODE,
+        preciseMemory.getAll(),
+        stuckWarning
+      );
+
+      const thinkingMessages = [
+        { role: "system", content: buildThinkingSystemPrompt(AUDIT_MODE) },
+        { role: "user", content: thinkingUserPrompt }
+      ];
+
+      let thinkingResult: ThinkingResult | null = null;
+      let thinkingRaw = "";
+
+      // Thinking context logged to evidence file, not console (too large)
+
+      try {
+        const thinkingCompletion: any = await client.chat.completions.create({
+          model: MODEL_ID,
+          messages: thinkingMessages as any,
+          temperature: 0.6,
+          top_p: 0.85,
+          max_tokens: 800,
+          // NO tools - pure reasoning
+        });
+        thinkingRaw = thinkingCompletion.choices[0].message.content || "";
+
+        // Log full thinking output
+        console.log(`   💭 Thinking:`);
+        console.log(thinkingRaw);
+
+        // Parse decision from thinking output
+        thinkingResult = parseThinkingOutput(thinkingRaw);
+        if (thinkingResult) {
+          console.log(`   🎯 Decision: ${thinkingResult.decision}`);
+        } else {
+          console.log(`   ⚠️ Could not parse decision from thinking output`);
+        }
+      } catch (error: any) {
+        console.error(`   ⚠️ Thinking error: ${error.message}`);
+        thinkingRaw = "Thinking step failed - will use fallback";
+      }
+
+      // F. EXECUTOR STEP - Minimal context, ALL tools, MUST use one
+      console.log(`🤖 Executing...`);
+
+      // Build executor messages - minimal context, just execute what thinking decided
+      const executorMessages = [
+        { role: "system", content: EXECUTOR_SYSTEM_PROMPT },
+        { role: "user", content: `The thinking step analyzed the current VoiceOver announcement and decided:\n\n${thinkingRaw}\n\nExecute this decision using the appropriate tool.` }
+      ];
+
+      // Executor context is minimal, not logged (see EXECUTOR_SYSTEM_PROMPT)
+
       let response: LLMMessage;
       try {
         const completion: any = await client.chat.completions.create({
           model: MODEL_ID,
-          messages: messages as any,
+          messages: executorMessages as any,
           tools: TOOLS as any,
-          tool_choice: "auto",
+          tool_choice: "required",  // MUST call a tool
+          temperature: 0.1,  // Very low - just execute, don't be creative
         });
         response = completion.choices[0].message as LLMMessage;
       } catch (error: any) {
-        console.error(`   ❌ LLM error: ${error.message}`);
-        // Try to continue with a default action
-        response = { role: "assistant", content: "Error occurred, trying next element" };
+        console.error(`   ❌ Executor error: ${error.message}`);
+        // Fallback: construct a simple navigate(next) response
+        response = {
+          role: "assistant",
+          tool_calls: [{
+            id: "fallback",
+            function: { name: "navigate", arguments: JSON.stringify({ command: "next" }) }
+          }]
+        };
       }
 
-      // Log reasoning if available
-      if (response.reasoning) {
-        console.log(`   💭 ${response.reasoning}`);
-      }
-
-      // F. EXECUTE TOOL CALLS
+      // G. EXECUTE TOOL CALLS
       let actionLog = "None";
 
       if (response.tool_calls && response.tool_calls.length > 0) {
@@ -307,6 +368,8 @@ Listen to the first announcement and decide your first action.` }
             // Special handling for refreshPage - needs page object
             if (args.command === "refreshPage") {
               console.log(`   🔄 Refreshing page...`);
+              // Write to keyshow file for visual overlay (doesn't go through osascript shim)
+              await fs.appendFile("/tmp/keyshow_commands.txt", "Cmd+R (Refresh)\n").catch(() => {});
               await page.reload({ waitUntil: "load" });
               // Wait for page to stabilize and VoiceOver to catch up
               await new Promise(resolve => setTimeout(resolve, 2000));
@@ -393,19 +456,25 @@ Listen to the first announcement and decide your first action.` }
         }
       }
 
-      // G. UPDATE ACTIVITY TRAIL
+      // H. UPDATE ACTIVITY TRAIL AND PRECISE MEMORY
       auditState.activityTrail.push({
         step,
         action: actionLog,
         heard,
         elementType: elementType || undefined,
-        thinking: response.reasoning || undefined,
+        thinking: thinkingRaw || response.reasoning || undefined,
       });
 
-      // H. LOG TO FILE
-      await appendLogStep(logPath, step, heard, response.reasoning, actionLog);
+      // Update precise memory for next thinking step
+      preciseMemory.add(
+        { step, action: actionLog, heard },
+        auditState.previousAnnouncement
+      );
 
-      // I. UPDATE PREVIOUS ANNOUNCEMENT (use currentPhrases which is already filtered)
+      // I. LOG TO FILE
+      await appendLogStep(logPath, step, heard, thinkingRaw || response.reasoning, actionLog);
+
+      // J. UPDATE PREVIOUS ANNOUNCEMENT (use currentPhrases which is already filtered)
       auditState.previousAnnouncement = currentPhrases;
 
       // Small delay for stability
