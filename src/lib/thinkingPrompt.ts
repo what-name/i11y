@@ -52,7 +52,7 @@ The executor can call these tools based on your decision:
   Commands: findNextButton, findPreviousButton, findNextControl, findPreviousControl
   Commands: findNextTextField, findNextCheckbox, findNextRadioGroup
   Commands: findNextTable, findNextList, findNextGraphic, findNextFrame
-  Commands: jumpToTop, jumpToBottom, refreshPage
+  Commands: jumpToTop, jumpToBottom, refreshPage, goBack
   Press keys: press key=Tab, press key=Escape, press key=Enter
 
 **type_text** - Type into current input field:
@@ -251,18 +251,19 @@ When done (goal achieved OR blocked), call finish_audit with summary.`;
 
 export const EXECUTOR_SYSTEM_PROMPT = `You are the EXECUTOR step of an accessibility testing AI.
 
-The THINKING step has already analyzed the situation and decided what to do.
-Your job is to execute that decision using the tools available to you.
+You will receive:
+1. THINKING section - background context (do NOT pick actions from here)
+2. YOUR TASK section - the exact action to execute
 
-You MUST call a tool. Translate the thinking decision into the appropriate tool call.
+CRITICAL: Only execute what's in "YOUR TASK". The thinking section mentions many possible actions - ignore those. Only the final task matters.
 
-DECISION MAPPING:
-- Navigation commands (next, findNextHeading, act, press key=Tab, etc.) → call navigate tool
-- type_text text="..." → call type_text tool with the text
-- report_finding ... → call report_finding tool with appropriate parameters
-- finish_audit ... → call finish_audit tool with summary and goal_achieved
+TOOL MAPPING:
+- Navigation commands (next, findNextHeading, act, press key=Tab, etc.) → navigate tool
+- type_text text="..." → type_text tool
+- report_finding → report_finding tool (use thinking context for user_impact, what_i_heard)
+- finish_audit → finish_audit tool (use thinking context for summary)
 
-Execute exactly what was decided. Do not second-guess the thinking step.`;
+You MUST call exactly one tool matching the task.`;
 
 // =============================================================================
 // Main Thinking Prompt Builder (USER message)
@@ -281,13 +282,13 @@ export function buildThinkingPrompt(
 
   return `You are navigating a website using VoiceOver as a blind user would.
 
-MY GOAL: ${goalStatement}
+YOUR GOAL: ${goalStatement}
 
 VOICEOVER JUST ANNOUNCED: "${heard}"
 
-MY RECENT ACTIONS:
+YOUR RECENT ACTIONS:
 ${formattedMemory}
-${stuckWarning ? `\n⚠️ WARNING: ${stuckWarning}\n` : ""}
+${stuckWarning ? `\n📍 CONTEXT & WARNINGS:\n${stuckWarning}\n` : ""}
 ---
 
 Think through this step by step:
@@ -342,6 +343,101 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
 // =============================================================================
 
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
+  // Defense mode + checkout: be SPECIFIC about the target product
+  if (mode === "defense" && goal === "checkout") {
+    return `For checkout (DEFENSE MODE), I need to find and purchase the SPECIFIC product mentioned in the allegation.
+
+   === UNDERSTANDING E-COMMERCE SITE STRUCTURE ===
+
+   E-commerce sites have a predictable hierarchy. Understanding this helps you navigate efficiently:
+
+   LAYER 1 - MARKETING INTERRUPTIONS (dismiss these first):
+   - Email signup popups: "Subscribe", "Newsletter", "Enter your email"
+   - Cookie consent banners: "Accept cookies", "Privacy settings"
+   - Chat widgets: "Need help?", "Chat with us"
+   These appear early and want your attention. They are NOT where you shop.
+   Action: Press Escape or find close button, then continue.
+
+   LAYER 2 - SITE HEADER (where search lives):
+   - Search: "Search", "Search products", magnifying glass icon
+   - Main navigation: Categories like "Shop", "Products", "Collections"
+   - Cart: "Cart", "Bag", "Shopping bag"
+   Search is your FASTEST path to a specific product.
+
+   LAYER 3 - MAIN CONTENT (products live here):
+   - Product listings: Names + prices ("Silk Blouse $99")
+   - Product pages: Details, configuration, "Add to Cart"
+
+   === TEXT FIELDS: KNOW WHAT YOU'RE TYPING INTO ===
+
+   When you land on a text field, LISTEN to the full announcement before acting:
+
+   MARKETING FIELDS (do NOT type product names here):
+   - "email", "subscribe", "newsletter", "sign up"
+   - Often inside "web dialog" or "popup"
+   - Have nearby buttons like "Submit", "Sign Up", "Subscribe"
+   Action: Press Escape or Tab away. These are distractions.
+
+   SEARCH FIELDS (type product name here):
+   - "search", "find", "looking for", or placeholder like "Search products..."
+   - Usually in the site header, NOT inside popups
+   - Have nearby button like "Search" or magnifying glass
+   Action: Type the product name, then press Enter.
+
+   KEY INSIGHT: If VoiceOver says "text field inside web dialog" and you haven't
+   dismissed the marketing popup yet, it's probably an email field. Dismiss it first.
+
+   === USING SEARCH EFFECTIVELY (CRITICAL FOR SPECIFIC PRODUCTS) ===
+
+   Search is your FASTEST path to a specific product. When you have a product name from the allegation:
+
+   STEP 1: Find search
+   - Use findNextButton or findNextTextField in header area
+   - Listen for: "search", "Search button", "Search dialog", "Search products"
+
+   STEP 2: Activate search
+   - Use "act" on the search button
+   - IMPORTANT: Search dialogs often open SILENTLY (no VoiceOver announcement)
+   - "No speech detected" after activating search is NORMAL - it means the search field opened
+
+   STEP 3: Type IMMEDIATELY after activation
+   - Even if VoiceOver said nothing after "act", the search field is probably ready
+   - Type the EXACT product name from the allegation
+   - Example: type_text text="LED Pro Red Light Head Cap"
+   - Don't wait for confirmation. Don't navigate away. Just type.
+
+   STEP 4: Submit the search
+   - Press Enter after typing
+   - Wait for results page to load
+
+   STEP 5: Navigate results
+   - Use findNextLink to scan product names in search results
+   - The product you searched for should appear in the results
+
+   KEY INSIGHT: When you activate a search button and hear nothing, that's SUCCESS not failure.
+   The search field is waiting for your input. Type your search term immediately.
+
+   === NAVIGATION PRIORITIES ===
+
+   For finding products:
+   1. SEARCH first - it's 10x faster for specific products
+   2. Category links second - "Shop All", "Products", relevant category names
+   3. Headings third - to understand page structure
+
+   For purchase actions:
+   - "Add to Cart", "Buy", "Add to Bag" are usually LINKS, not buttons
+   - Use findNextLink before findNextButton for shopping CTAs
+   - If findNextButton keeps finding carousel controls (Play, Pause, Previous, Next), switch to findNextLink
+
+   === IF YOU GET LOST ===
+
+   - goBack: Return to previous page (like browser back button)
+   - jumpToTop: Reset to page start and try again
+   - Escape: Dismiss popups and overlays
+
+   SUCCESS = Find the SPECIFIC alleged product, add it to cart, call finish_audit.`;
+  }
+
   // Get base context for the goal
   const contexts: Record<AuditGoal, string> = {
     checkout: `For checkout, I need to:
@@ -411,10 +507,11 @@ function formatMemory(memory: MemoryEntry[]): string {
     return "This is my first action - no history yet.";
   }
 
+  // NO TRUNCATION - agent needs full context to understand field types, labels, etc.
+  // The 80-char limit was causing agent to miss "Enter your email address" in announcements
   return memory.map(m => {
-    const heardShort = m.heard.length > 80 ? m.heard.slice(0, 80) + "..." : m.heard;
     const status = m.changed ? "" : " (no change)";
-    return `${m.step}. ${m.action}${status} → "${heardShort}"`;
+    return `${m.step}. ${m.action}${status} → "${m.heard}"`;
   }).join("\n");
 }
 
@@ -427,14 +524,20 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
 
   const last3 = memory.slice(-3);
 
-  // Check for same announcement repeating
-  const firstHeard = last3[0].heard.toLowerCase();
-  const allSame = last3.every(m =>
-    m.heard.toLowerCase().startsWith(firstHeard.substring(0, 40))
+  // Check for same announcement repeating with DIFFERENT actions (true stuck)
+  const firstHeard = last3[0].heard.toLowerCase().slice(0, 50);
+  const allSameAnnouncement = last3.every(m =>
+    m.heard.toLowerCase().slice(0, 50) === firstHeard
   );
+  const differentActions = new Set(last3.map(m => m.action)).size >= 2;
 
-  if (allSame) {
-    return `Same announcement repeated 3 times. Try a completely different approach.`;
+  if (allSameAnnouncement && differentActions) {
+    return `STUCK PATTERN: Same announcement after ${last3.length} different actions. This element is a dead end - it won't respond to navigation commands. ESCAPE NOW: Use goBack to return to previous page, OR jumpToTop to reset, OR refreshPage as nuclear option. Don't keep trying commands on this element.`;
+  }
+
+  // Check for same announcement repeating with SAME action (loop)
+  if (allSameAnnouncement && !differentActions) {
+    return `LOOP DETECTED: Repeating the same action and getting the same result. The command "${last3[0].action}" won't produce different results. Try a DIFFERENT command entirely: if using findNext*, try Tab. If using Tab, try next. If nothing works, use goBack or jumpToTop.`;
   }
 
   // Check for repeated "not found"
@@ -443,13 +546,13 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   ).length;
 
   if (notFoundCount >= 2) {
-    return `Multiple "not found" responses. Those element types don't exist here.`;
+    return `Multiple "not found" responses - semantic navigation is failing. This area has no headings/links/buttons OR they're not properly coded. SWITCH STRATEGY: Use Tab to find focusable elements, or use next to walk linearly. If still stuck, jumpToTop to find main content.`;
   }
 
   // Check for no changes
   const noChangeCount = last3.filter(m => !m.changed).length;
   if (noChangeCount >= 3) {
-    return `Last 3 actions produced no change. Current approach isn't working.`;
+    return `Last 3 actions produced no change. Your commands are not moving you forward. If using semantic nav (findNext*), try Tab. If Tab is stuck, try next. If nothing moves you, use goBack or jumpToTop to reset position.`;
   }
 
   return null;
@@ -507,7 +610,7 @@ export function parseThinkingOutput(output: string): ThinkingResult | null {
     "findNextTextField", "findPreviousHeading", "findPreviousLink",
     "findPreviousButton", "findPreviousControl",
     "next", "previous", "act", "interact", "stopInteracting",
-    "jumpToTop", "jumpToBottom", "refreshPage",
+    "jumpToTop", "jumpToBottom", "refreshPage", "goBack",
     "report_finding", "finish_audit", "type_text"
   ];
 

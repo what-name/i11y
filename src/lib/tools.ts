@@ -54,6 +54,7 @@ export const TOOLS = [
 
               // === RECOVERY ===
               "refreshPage",           // Reload the page (Cmd+R) - nuclear option for stuck states
+              "goBack",                // Go back to previous page (browser back button)
 
               // === ROTOR (commented out - not useful for agent) ===
               // "openRotor",          // Open VoiceOver rotor (VO+U)
@@ -193,6 +194,7 @@ export type NavigateCommand =
   | "jumpToBottom"
   // Recovery
   | "refreshPage"
+  | "goBack"
   // Rotor (commented out)
   // | "openRotor"
   ;

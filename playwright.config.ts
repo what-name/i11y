@@ -5,7 +5,7 @@ const config: PlaywrightTestConfig = {
   ...screenReaderConfig,
   testDir: "./src",
   testMatch: "audit.spec.ts",
-  timeout: 10 * 60 * 1000, // 10 minutes for long audits
+  timeout: 20 * 60 * 1000, // 20 minutes for long audits
   retries: 0, // Don't retry audits
   reporter: [["list"]],
   projects: [

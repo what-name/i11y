@@ -20,6 +20,7 @@ import { TOOLS } from "./lib/tools.js";
 import { formatStateMessage, type AuditGoal, type AuditMode } from "./lib/prompts.js";
 import { buildThinkingSystemPrompt, buildThinkingPrompt, EXECUTOR_SYSTEM_PROMPT, detectStuckPattern, parseThinkingOutput, type ThinkingResult } from "./lib/thinkingPrompt.js";
 import { PreciseMemory } from "./lib/preciseMemory.js";
+import { createScreenRecorder } from "./lib/screenRecorder.js";
 import fs from "fs/promises";
 import path from "path";
 
@@ -29,7 +30,7 @@ const AUDIT_GOAL = (process.env.AUDIT_GOAL || "explore") as AuditGoal;
 const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const ALLEGATIONS = process.env.ALLEGATIONS || "";
 const SITE_CONTEXT = process.env.SITE_CONTEXT || "";  // Optional: "Women's fashion e-commerce site selling dresses and clothing"
-const MAX_STEPS = parseInt(process.env.MAX_STEPS || "30");
+const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
 const MODEL_ID = process.env.MODEL_ID || "qwen-3-235b-a22b-instruct-2507";
 
 // Types for LLM interaction
@@ -49,11 +50,103 @@ interface LLMMessage {
   reasoning?: string;
 }
 
+/**
+ * Accumulated context - tracks what the agent has learned about the site
+ * This helps the agent build a mental model like a real blind user would
+ */
+interface AccumulatedContext {
+  siteType: string;           // "e-commerce", "informational", "login form", "unknown"
+  dismissedPopups: string[];  // ["email signup", "cookie banner"]
+  foundFeatures: string[];    // ["search button", "main navigation", "product grid"]
+  searchActivated: boolean;   // True if search was activated (for silent dialog handling)
+}
+
+/**
+ * Update accumulated context based on VoiceOver announcement
+ */
+function updateAccumulatedContext(context: AccumulatedContext, heard: string, action: string): void {
+  const heardLower = heard.toLowerCase();
+
+  // Detect site type from announcements
+  if (context.siteType === "unknown") {
+    if (heardLower.includes("shop") || heardLower.includes("cart") || heardLower.includes("product") ||
+        heardLower.includes("price") || heardLower.includes("$") || heardLower.includes("add to")) {
+      context.siteType = "e-commerce";
+    } else if (heardLower.includes("login") || heardLower.includes("sign in") || heardLower.includes("password")) {
+      context.siteType = "login form";
+    }
+  }
+
+  // Track dismissed popups
+  if (action.includes("Escape") || action.includes("act")) {
+    if (heardLower.includes("cookie") || heardLower.includes("accept")) {
+      if (!context.dismissedPopups.includes("cookie banner")) {
+        context.dismissedPopups.push("cookie banner");
+      }
+    }
+    if (heardLower.includes("email") || heardLower.includes("subscribe") || heardLower.includes("newsletter")) {
+      if (!context.dismissedPopups.includes("email signup")) {
+        context.dismissedPopups.push("email signup");
+      }
+    }
+  }
+
+  // Track discovered features
+  if (heardLower.includes("search")) {
+    if (!context.foundFeatures.includes("search")) {
+      context.foundFeatures.push("search");
+    }
+    // Track if search was activated
+    if (action.includes("act")) {
+      context.searchActivated = true;
+    }
+  }
+  if (heardLower.includes("navigation") || heardLower.includes("menu")) {
+    if (!context.foundFeatures.includes("navigation")) {
+      context.foundFeatures.push("navigation");
+    }
+  }
+  if (heardLower.includes("cart") || heardLower.includes("bag") || heardLower.includes("basket")) {
+    if (!context.foundFeatures.includes("cart")) {
+      context.foundFeatures.push("cart");
+    }
+  }
+}
+
+/**
+ * Format accumulated context for inclusion in thinking prompt
+ */
+function formatAccumulatedContext(context: AccumulatedContext): string {
+  const parts: string[] = [];
+
+  if (context.siteType !== "unknown") {
+    parts.push(`Site type: ${context.siteType}`);
+  }
+
+  if (context.dismissedPopups.length > 0) {
+    parts.push(`Dismissed: ${context.dismissedPopups.join(", ")}`);
+  }
+
+  if (context.foundFeatures.length > 0) {
+    parts.push(`Found: ${context.foundFeatures.join(", ")}`);
+  }
+
+  if (context.searchActivated) {
+    parts.push(`⚠️ Search was just activated - try typing even if VoiceOver was silent!`);
+  }
+
+  return parts.length > 0 ? parts.join(" | ") : "";
+}
+
 test.describe("Accessibility Audit", () => {
   test("AI agent accessibility audit", async ({ page, voiceOver }) => {
     const evidencePath = createEvidencePath(AUDIT_URL);
     await ensureEvidenceDir(evidencePath);
-    
+
+    // Initialize screen recorder (captures full screen with VoiceOver cursor + KeyShow)
+    const screenRecorder = createScreenRecorder(evidencePath);
+    await screenRecorder.start();
+
     console.log(`\n${"=".repeat(60)}`);
     console.log(`🚀 i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"}`);
     console.log(`${"=".repeat(60)}`);
@@ -86,6 +179,14 @@ test.describe("Accessibility Audit", () => {
 
     // Initialize precise memory for pattern-based thinking (10 steps for better pattern recognition)
     const preciseMemory = new PreciseMemory(10);
+
+    // Initialize accumulated context for mental model building
+    const accumulatedContext: AccumulatedContext = {
+      siteType: "unknown",
+      dismissedPopups: [],
+      foundFeatures: [],
+      searchActivated: false,
+    };
 
     // Initialize interaction log
     const logPath = path.join(evidencePath, "interaction_log.md");
@@ -255,10 +356,19 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       console.log(`🧠 Thinking...`);
 
       // Detect stuck patterns from precise memory
-      const stuckWarning = detectStuckPattern(preciseMemory.getAll());
-      if (stuckWarning) {
-        console.log(`   ⚠️ ${stuckWarning}`);
+      const rawStuckWarning = detectStuckPattern(preciseMemory.getAll());
+      if (rawStuckWarning) {
+        console.log(`   ⚠️ ${rawStuckWarning}`);
       }
+
+      // Format accumulated context for mental model
+      const contextSummary = formatAccumulatedContext(accumulatedContext);
+      if (contextSummary) {
+        console.log(`   🧠 Context: ${contextSummary}`);
+      }
+
+      // Combine stuck warning with accumulated context
+      const stuckWarning = [contextSummary, rawStuckWarning].filter(Boolean).join("\n\n") || null;
 
       // Build thinking messages - FULL context, NO tools
       const thinkingUserPrompt = buildThinkingPrompt(
@@ -323,10 +433,18 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       // F. EXECUTOR STEP - Minimal context, ALL tools, MUST use one
       console.log(`🤖 Executing...`);
 
-      // Build executor messages - minimal context, just execute what thinking decided
+      // Build executor messages - full thinking for context, clear decision for task
+      const decision = thinkingResult?.decision || "findNextHeading";
       const executorMessages = [
         { role: "system", content: EXECUTOR_SYSTEM_PROMPT },
-        { role: "user", content: `The thinking step analyzed the current VoiceOver announcement and decided:\n\n${thinkingRaw}\n\nExecute this decision using the appropriate tool.` }
+        { role: "user", content: `=== THINKING (context only - do NOT pick actions from here) ===
+
+${thinkingRaw}
+
+=== YOUR TASK (execute exactly this) ===
+Execute: ${decision}
+
+Call the appropriate tool for this action. For report_finding/finish_audit, use the thinking context above to fill in details like user_impact and summary.` }
       ];
 
       // Executor context is minimal, not logged (see EXECUTOR_SYSTEM_PROMPT)
@@ -393,6 +511,27 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
                 tool_call_id: toolCall.id,
                 content: "Page refreshed. VoiceOver should re-announce the page. Listen for new announcements.",
               });
+            } else if (args.command === "goBack") {
+              // Special handling for goBack - uses browser navigation
+              console.log(`   ⬅️ Going back to previous page...`);
+              await fs.appendFile("/tmp/keyshow_commands.txt", "Cmd+[ (Back)\n").catch(() => {});
+              try {
+                await page.goBack({ waitUntil: "load" });
+                // Wait for page to stabilize and VoiceOver to catch up
+                await new Promise(resolve => setTimeout(resolve, 2000));
+                messages.push({
+                  role: "tool",
+                  tool_call_id: toolCall.id,
+                  content: "Navigated back to previous page. VoiceOver should announce the new page. Listen for announcements.",
+                });
+              } catch (e) {
+                console.log(`   ⚠️ goBack failed - may already be at first page in history`);
+                messages.push({
+                  role: "tool",
+                  tool_call_id: toolCall.id,
+                  content: "Could not go back - you may be at the first page in browser history. Try a different navigation approach.",
+                });
+              }
             } else {
               // Execute the navigation command
               await executeNavigateCommand(voiceOver, args.command, args.key);
@@ -486,6 +625,14 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         auditState.previousAnnouncement
       );
 
+      // Update accumulated context (mental model building)
+      updateAccumulatedContext(accumulatedContext, heard, actionLog);
+
+      // Reset searchActivated if agent typed something (search was used successfully)
+      if (actionLog.includes("type_text")) {
+        accumulatedContext.searchActivated = false;
+      }
+
       // I. LOG TO FILE
       await appendLogStep(logPath, step, heard, thinkingRaw || response.reasoning, actionLog);
 
@@ -502,11 +649,14 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       console.log(`\n⏱️ ${finishSummary}`);
     }
 
+    // Stop screen recording
+    const screenRecordingPath = await screenRecorder.stop();
+
     // SAVE ALL RESULTS
     console.log(`\n${"=".repeat(60)}`);
     console.log(`📊 AUDIT COMPLETE`);
     console.log(`${"=".repeat(60)}`);
-    
+
     await saveResults(
       evidencePath,
       AUDIT_URL,
@@ -530,6 +680,9 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
     console.log(`   Links: ${auditState.stats.linksVisited}`);
     console.log(`   Buttons: ${auditState.stats.buttonsFound}`);
     console.log(`   Forms: ${auditState.stats.formsFound}`);
+    if (screenRecordingPath) {
+      console.log(`   🎬 Screen recording: ${path.basename(screenRecordingPath)}`);
+    }
     console.log(`\n📁 Evidence saved to: ${evidencePath}`);
   });
 });
@@ -570,6 +723,7 @@ function getVoiceOverKeyCombo(command: string, key?: string): string {
     "jumpToBottom": "VO+End",
     // Recovery
     "refreshPage": "Cmd+R",
+    "goBack": "Cmd+[",
     // Rotor (commented out - not useful for agent, requires interactive navigation)
     // "openRotor": "VO+U",
   };

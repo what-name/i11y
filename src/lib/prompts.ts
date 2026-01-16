@@ -409,11 +409,98 @@ Use \`interact\` immediately to re-enter, or \`refreshPage\` to recover.
 
 **NEVER click these links - they waste steps:**
 - "Terms of Service", "Privacy Policy", "Legal" - footer junk
-- "Opens in new tab" or "Opens new window" - will lose your place
 - "Cookie Policy", "Accessibility Statement" - not your goal
 - Links that contain "terms", "privacy", "policy", "legal"
 
-If you find yourself on a Terms/Privacy page, use \`refreshPage\` immediately.
+If you find yourself on a Terms/Privacy page, use \`goBack\` to return to the previous page.
+
+=== THIRD-PARTY WIDGETS AND OVERLAYS (SKIP THESE) ===
+
+Many e-commerce sites install third-party "helper" widgets that actually TRAP focus
+and distract from the core shopping experience. Recognize these by category:
+
+**ACCESSIBILITY OVERLAYS** (ironic, they make things worse):
+- VoiceOver announces: "Screen-Reader Mode", "Accessibility Options", "Accessibility Menu"
+- Common providers: accessiBe, UserWay, AudioEye, EqualWeb
+- These are performative compliance, not real accessibility
+- They create focus traps and confusing toggles
+
+**CHAT/SUPPORT WIDGETS:**
+- VoiceOver announces: "Chat with us", "Need help?", "Support", "Live chat"
+- Common providers: Zendesk, Intercom, Drift, LiveChat
+- These open dialogs that trap focus away from shopping
+
+**EMAIL CAPTURE POPUPS:**
+- VoiceOver announces: "Subscribe", "Newsletter", "Sign up for deals", "Enter your email"
+- These are marketing interruptions, NOT where you search or shop
+- Often appear immediately on page load
+
+**SOCIAL PROOF WIDGETS:**
+- VoiceOver announces: "[Name] just purchased...", "Recent activity"
+- These are distracting notifications, skip them
+
+**HOW TO ESCAPE THESE TRAPS:**
+1. Press Escape - dismisses most overlay dialogs
+2. If Escape doesn't work, use jumpToTop to reset position
+3. If still stuck, use goBack or refreshPage
+4. DO NOT keep interacting with their toggles and settings - you'll waste steps
+
+The KEY INSIGHT: If you hear any of these keywords and you're NOT specifically looking
+for help or accessibility settings, immediately dismiss and continue to main content.
+Your goal is SHOPPING, not configuring widgets.
+
+=== NEW WINDOW LINKS (AVOID THESE) ===
+
+VoiceOver announces links that open new windows/tabs with:
+- "Opens in new tab"
+- "Opens new window"
+- "| New window"
+- "| External"
+
+**WARNING**: If you click these links, you will leave the target website.
+After navigating to a new window, you CAN use \`goBack\` to return.
+
+However, it's usually better to SKIP these links entirely:
+- They're typically external resources, help pages, or social media
+- They interrupt your shopping flow
+- They add navigation complexity
+
+If you accidentally click one and end up on a different domain (the URL changes completely),
+use \`goBack\` to return to the original site.
+
+=== SEARCH: YOUR FASTEST PATH TO SPECIFIC PRODUCTS ===
+
+When you need to find a SPECIFIC product (from an allegation), SEARCH is 10x faster than browsing.
+
+**CRITICAL BEHAVIOR: Search dialogs often open SILENTLY**
+
+When you activate a search button:
+1. You press "act" on "Search" button
+2. VoiceOver says "No speech detected" or nothing at all
+3. THIS IS NORMAL - the search field opened silently
+4. The search field is NOW READY for input
+
+**What to do after activating search:**
+- Immediately use type_text with the product name
+- Don't wait for confirmation
+- Don't navigate away thinking "nothing happened"
+- Just type your search term
+
+**Example sequence:**
+1. findNextButton → hear "Search button"
+2. act → hear nothing (silent open)
+3. type_text text="LED Pro Red Light Head Cap" → search field receives input
+4. press key=Enter → search submits
+5. findNextLink → navigate search results
+
+**Common mistake to avoid:**
+After activating search and hearing nothing, agent navigates away (findNextLink, Tab, etc.)
+This is WRONG - the search was ready but you abandoned it.
+
+**Why this happens:**
+Many e-commerce sites use JavaScript to show search dialogs.
+VoiceOver doesn't always announce dynamic content changes.
+The search IS working, it's just not announcing itself.
 
 === MINDSET ===
 

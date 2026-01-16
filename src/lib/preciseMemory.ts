@@ -156,6 +156,7 @@ export class PreciseMemory {
 
   /**
    * Get memory as formatted string for thinking prompt
+   * NO TRUNCATION - full context is essential
    */
   format(): string {
     if (this.entries.length === 0) {
@@ -164,10 +165,7 @@ export class PreciseMemory {
 
     return this.entries.map(m => {
       const status = m.changed ? "✓" : "✗";
-      const heardShort = m.heard.length > 60
-        ? m.heard.slice(0, 60) + "..."
-        : m.heard;
-      return `${m.step}. ${m.action} → "${heardShort}" ${status}`;
+      return `${m.step}. ${m.action} → "${m.heard}" ${status}`;
     }).join("\n");
   }
 }
