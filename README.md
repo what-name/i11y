@@ -180,6 +180,24 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.i11y.keyshow.plist
 launchctl list | grep keyshow
 ```
 
+### PATH Setup for Mac Mini (Critical for SSH)
+
+The osascript shim must be found before `/usr/bin/osascript`. Non-interactive SSH sessions get a minimal PATH that doesn't include `/usr/local/bin`, so Playwright/guidepup would bypass the shim.
+
+Add to `~/.zprofile` on Mac Mini:
+
+```bash
+eval "$(/opt/homebrew/bin/brew shellenv)"
+# CRITICAL: /usr/local/bin MUST be first for osascript shim
+export PATH="/usr/local/bin:/opt/homebrew/Cellar/node@22/22.21.1_4/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"
+```
+
+Verify it works:
+```bash
+ssh user@mac-mini "source ~/.zprofile && which osascript"
+# Should return: /usr/local/bin/osascript
+```
+
 ### Screen Recording Permission (macOS)
 
 Full-screen recording (with VoiceOver cursor + KeyShow overlay) requires Screen Recording permission:
