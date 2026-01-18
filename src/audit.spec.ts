@@ -261,6 +261,11 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
     let goalAchieved = false;
     let blockedAt: string | undefined;
 
+    // LLM error handling - xAI API can be flaky with reasoning models
+    let consecutiveLLMErrors = 0;
+    const MAX_LLM_ERRORS = 5;
+    const LLM_RETRY_DELAY_MS = 2000;
+
     console.log(`\n🔄 Starting agent loop...\n`);
 
     for (let step = 1; step <= MAX_STEPS && !finished; step++) {
@@ -461,9 +466,34 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
           const toolCall = response.tool_calls[0];
           console.log(`   🎯 Tool: ${toolCall.function.name}(${toolCall.function.arguments})`);
         }
+
+        // Reset error counter on success
+        consecutiveLLMErrors = 0;
       } catch (error: any) {
-        console.error(`   ❌ LLM error: ${error.message}`);
-        // Fallback: construct a simple navigate(next) response
+        consecutiveLLMErrors++;
+        console.error(`   ❌ LLM error (${consecutiveLLMErrors}/${MAX_LLM_ERRORS}): ${error.message}`);
+
+        // Check if we should give up
+        if (consecutiveLLMErrors >= MAX_LLM_ERRORS) {
+          console.error(`\n🛑 Too many consecutive LLM errors. Stopping audit.`);
+          console.error(`   This is likely xAI API instability, not your API key.`);
+          auditState.issuesReported.push({
+            type: "system_error",
+            severity: "critical",
+            what_i_heard: heard,
+            user_impact: `Audit terminated after ${MAX_LLM_ERRORS} consecutive LLM API failures`,
+            task_blocked: true,
+          });
+          finished = true;
+          finishSummary = `Audit terminated: LLM API unstable (${error.message})`;
+          break;
+        }
+
+        // Retry with delay - xAI often recovers after a moment
+        console.log(`   ⏳ Waiting ${LLM_RETRY_DELAY_MS}ms before retry...`);
+        await new Promise(r => setTimeout(r, LLM_RETRY_DELAY_MS));
+
+        // Fallback navigation while we retry
         response = {
           role: "assistant",
           tool_calls: [{
