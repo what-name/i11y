@@ -17,8 +17,14 @@ import {
   type AuditState
 } from "./lib/evidence.js";
 import { TOOLS } from "./lib/tools.js";
-import { formatStateMessage, type AuditGoal, type AuditMode } from "./lib/prompts.js";
-import { buildSystemPrompt, buildUserMessage, detectStuckPattern } from "./lib/thinkingPrompt.js";
+import {
+  formatStateMessage,
+  buildSystemPrompt,
+  buildUserMessage,
+  detectStuckPattern,
+  type AuditGoal,
+  type AuditMode
+} from "./lib/prompts.js";
 import { PreciseMemory } from "./lib/preciseMemory.js";
 import { createScreenRecorder } from "./lib/screenRecorder.js";
 import fs from "fs/promises";

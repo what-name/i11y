@@ -7,7 +7,7 @@
  * - Pattern recognition (empty content, not found responses)
  */
 
-import type { MemoryEntry } from "./thinkingPrompt.js";
+import type { MemoryEntry } from "./prompts.js";
 
 export class PreciseMemory {
   private entries: MemoryEntry[] = [];

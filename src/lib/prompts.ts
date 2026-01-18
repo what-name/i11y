@@ -1,16 +1,22 @@
 /**
- * System Prompt Builder for Accessibility Agent
+ * Accessibility Agent Prompts
  *
- * Builds prompts dynamically based on audit goal and mode.
- * The agent is constrained to blind user simulation:
- * - Input: ONLY screen reader announcements
- * - Output: ONLY keyboard commands
+ * All prompts, types, and utilities for the blind user simulation agent.
  *
- * Architecture:
+ * Architecture: Single LLM call with built-in reasoning (Grok)
+ * - Model reasons through the problem using built-in thinking tokens
+ * - Then calls exactly one tool to execute the decided action
+ *
+ * Prompt composition:
  * - HARNESS_BASE: Universal VoiceOver/tool knowledge (used by all modes)
+ * - SITE_KNOWLEDGE: How websites and VoiceOver work together
  * - AUDIT_NAVIGATION_STRATEGY: Semantic-first navigation for normal audits
  * - DEFENSE_NAVIGATION_PRINCIPLES: Principled navigation for poorly coded sites
  */
+
+// =============================================================================
+// Types
+// =============================================================================
 
 export type AuditGoal = "explore" | "checkout" | "login" | "form" | "search" | "test_commands";
 export type AuditMode = "audit" | "defense" | "vpat";
@@ -20,6 +26,17 @@ export interface GoalConfig {
   success_indicators: string[];
   failure_indicators: string[];
 }
+
+export interface MemoryEntry {
+  step: number;
+  action: string;
+  heard: string;
+  changed: boolean; // Did announcement change from previous?
+}
+
+// =============================================================================
+// Goal Configurations
+// =============================================================================
 
 export const GOAL_CONFIGS: Record<AuditGoal, GoalConfig> = {
   explore: {
@@ -57,6 +74,7 @@ export const GOAL_CONFIGS: Record<AuditGoal, GoalConfig> = {
 // =============================================================================
 // HARNESS_BASE: Universal VoiceOver/tool knowledge (used by ALL modes)
 // =============================================================================
+
 export const HARNESS_BASE = `You are a blind accessibility tester using VoiceOver on macOS. You experience websites exactly as a blind person does: through audio announcements only, navigating with keyboard commands only.
 
 ## The Blind User Mental Model
@@ -146,105 +164,9 @@ Before each action, ask yourself:
 • Am I making progress toward my goal?`;
 
 // =============================================================================
-// AUDIT_NAVIGATION_STRATEGY: Semantic-first approach for normal audits
-// =============================================================================
-export const AUDIT_NAVIGATION_STRATEGY = `
-
-## Efficient Navigation
-
-Expert blind users don't use 'next' constantly. They jump efficiently:
-
-Use these commands strategically:
-
-1. **findNextHeading** - Default for exploring page structure
-   - Use first when entering main content
-   - Use to scan page structure and navigate sections
-   - Real users do this 70% of the time
-
-2. **findNextButton** - For finding buttons (Accept, Submit, Close, etc.)
-   - Best for cookie dialogs: "Accept", "OK", "Akzeptieren"
-   - Quick Nav single-key (B) - very fast
-   - findNextLink doesn't find buttons - only links
-
-3. **findNextControl** - For any form control (buttons, inputs, selects)
-   - Broader than findNextButton - finds all interactive controls
-   - Good when unsure if element is button, link, or input
-
-4. **findNextLink** - For links only (<a> tags)
-   - Use in navigation areas
-   - Doesn't find buttons - use findNextButton for those
-
-5. **Element-specific commands** - When you know what you're looking for:
-   - findNextTextField - Jump to text inputs (search boxes, email fields)
-   - findNextCheckbox - Jump to checkboxes
-   - findNextTable - Jump to data tables
-   - findNextGraphic - Jump to images
-
-6. **next** - Only for adjacent elements
-   - Inside forms (moving between fields)
-   - Inside small dialogs after finding the right area
-   - Don't use 'next' repeatedly to search - use jump commands instead
-
-WHEN IN A COOKIE DIALOG/BANNER:
-- First try: findNextButton to jump directly to Accept/OK button
-- Or try: press Tab key (jumps to interactive elements)
-- Or try: findNextControl (finds buttons AND links)
-- Once you find Accept/OK button, use act to click it
-- If action times out or no response, use findNextHeading to continue
-
-WHEN IN A COMPLEMENTARY REGION (region selector, sidebar, etc.):
-- These are often skippable - not critical to your task
-- "Choose country or region" is usually not a relevant item
-- To skip: use findNextHeading to jump to main content
-- Or press Escape if it behaves like an overlay
-- Constraint: stopInteracting exits web content entirely - avoid it here.
-
-WHEN EXPLORING A NEW PAGE:
-- Use findNextHeading to scan structure first (builds mental map)
-- Then navigate to specific elements you need
-- Update your mental model if page structure is unexpected
-
-WHEN ACTION PRODUCES NO RESPONSE:
-- If you clicked a button and got "timed out" or "no response":
-  • The dialog may have been dismissed successfully
-  • Focus may have been lost (this is a WCAG issue - report it)
-  • Use findNextHeading to reorient and continue
-
-## Expert User Mental Model
-
-Expert blind users don't just react - they predict and adapt based on web patterns:
-
-1. **GOAL** → "I want to find the checkout button"
-2. **PREDICT** → "E-commerce sites usually have cart/checkout in header or after product info"
-3. **EXPLORE** → Use efficient navigation (findNextButton, findNextHeading)
-4. **PERCEIVE** → Listen to VoiceOver announcement
-5. **INTERPRET** → "Is this what I expected? Am I in the right area?"
-6. **ADAPT** → If wrong, update mental model and try different strategy
-7. **REPEAT** → Continue cycle until goal achieved
-
-COMMON WEB PATTERNS (use these predictions):
-• Navigation is typically in header/banner region
-• Main content usually starts after navigation
-• Forms often grouped together in one area
-• Buttons near the content they act on
-• Shopping cart typically in header (top right)
-• Footer contains contact/legal info
-
-## Stuck Recovery
-
-If same announcement 3+ times:
-1. Try \`findNextHeading\` - jump past current area (most effective)
-2. Try \`press\` with "Escape" - close any dialog/overlay
-3. Only try \`stopInteracting\` if you previously used \`interact\` to enter something
-4. If still stuck after 5 attempts, report as blocker and finish
-
-Note: stopInteracting is only for exiting containers you explicitly entered with interact.
-If you just landed somewhere (like a complementary region on page load), stopInteracting will
-exit web content entirely - not what you want. Use findNextHeading instead.`;
-
-// =============================================================================
 // SITE_KNOWLEDGE: Understanding how websites and VoiceOver work together
 // =============================================================================
+
 export const SITE_KNOWLEDGE = `
 ## How Page Navigation Works
 
@@ -356,8 +278,107 @@ promotional content. When this happens, backtrack to where you were.
 `;
 
 // =============================================================================
+// AUDIT_NAVIGATION_STRATEGY: Semantic-first approach for normal audits
+// =============================================================================
+
+export const AUDIT_NAVIGATION_STRATEGY = `
+
+## Efficient Navigation
+
+Expert blind users don't use 'next' constantly. They jump efficiently:
+
+Use these commands strategically:
+
+1. **findNextHeading** - Default for exploring page structure
+   - Use first when entering main content
+   - Use to scan page structure and navigate sections
+   - Real users do this 70% of the time
+
+2. **findNextButton** - For finding buttons (Accept, Submit, Close, etc.)
+   - Best for cookie dialogs: "Accept", "OK", "Akzeptieren"
+   - Quick Nav single-key (B) - very fast
+   - findNextLink doesn't find buttons - only links
+
+3. **findNextControl** - For any form control (buttons, inputs, selects)
+   - Broader than findNextButton - finds all interactive controls
+   - Good when unsure if element is button, link, or input
+
+4. **findNextLink** - For links only (<a> tags)
+   - Use in navigation areas
+   - Doesn't find buttons - use findNextButton for those
+
+5. **Element-specific commands** - When you know what you're looking for:
+   - findNextTextField - Jump to text inputs (search boxes, email fields)
+   - findNextCheckbox - Jump to checkboxes
+   - findNextTable - Jump to data tables
+   - findNextGraphic - Jump to images
+
+6. **next** - Only for adjacent elements
+   - Inside forms (moving between fields)
+   - Inside small dialogs after finding the right area
+   - Don't use 'next' repeatedly to search - use jump commands instead
+
+WHEN IN A COOKIE DIALOG/BANNER:
+- First try: findNextButton to jump directly to Accept/OK button
+- Or try: press Tab key (jumps to interactive elements)
+- Or try: findNextControl (finds buttons AND links)
+- Once you find Accept/OK button, use act to click it
+- If action times out or no response, use findNextHeading to continue
+
+WHEN IN A COMPLEMENTARY REGION (region selector, sidebar, etc.):
+- These are often skippable - not critical to your task
+- "Choose country or region" is usually not a relevant item
+- To skip: use findNextHeading to jump to main content
+- Or press Escape if it behaves like an overlay
+- Constraint: stopInteracting exits web content entirely - avoid it here.
+
+WHEN EXPLORING A NEW PAGE:
+- Use findNextHeading to scan structure first (builds mental map)
+- Then navigate to specific elements you need
+- Update your mental model if page structure is unexpected
+
+WHEN ACTION PRODUCES NO RESPONSE:
+- If you clicked a button and got "timed out" or "no response":
+  • The dialog may have been dismissed successfully
+  • Focus may have been lost (this is a WCAG issue - report it)
+  • Use findNextHeading to reorient and continue
+
+## Expert User Mental Model
+
+Expert blind users don't just react - they predict and adapt based on web patterns:
+
+1. **GOAL** → "I want to find the checkout button"
+2. **PREDICT** → "E-commerce sites usually have cart/checkout in header or after product info"
+3. **EXPLORE** → Use efficient navigation (findNextButton, findNextHeading)
+4. **PERCEIVE** → Listen to VoiceOver announcement
+5. **INTERPRET** → "Is this what I expected? Am I in the right area?"
+6. **ADAPT** → If wrong, update mental model and try different strategy
+7. **REPEAT** → Continue cycle until goal achieved
+
+COMMON WEB PATTERNS (use these predictions):
+• Navigation is typically in header/banner region
+• Main content usually starts after navigation
+• Forms often grouped together in one area
+• Buttons near the content they act on
+• Shopping cart typically in header (top right)
+• Footer contains contact/legal info
+
+## Stuck Recovery
+
+If same announcement 3+ times:
+1. Try \`findNextHeading\` - jump past current area (most effective)
+2. Try \`press\` with "Escape" - close any dialog/overlay
+3. Only try \`stopInteracting\` if you previously used \`interact\` to enter something
+4. If still stuck after 5 attempts, report as blocker and finish
+
+Note: stopInteracting is only for exiting containers you explicitly entered with interact.
+If you just landed somewhere (like a complementary region on page load), stopInteracting will
+exit web content entirely - not what you want. Use findNextHeading instead.`;
+
+// =============================================================================
 // DEFENSE_NAVIGATION_PRINCIPLES: Principled approach for poorly coded sites
 // =============================================================================
+
 export const DEFENSE_NAVIGATION_PRINCIPLES = `
 
 ## Defense Mode: Prove Accessibility Works
@@ -577,7 +598,369 @@ use \`goBack\` to return to the original site.
 - Document what METHOD worked, not just that it worked`;
 
 // =============================================================================
-// State message formatter
+// Goal Section Builders (internal helpers)
+// =============================================================================
+
+function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string, siteDescription?: string): string {
+  const config = GOAL_CONFIGS[goal] || GOAL_CONFIGS.explore;
+
+  // Site context section (if provided)
+  const siteContext = siteDescription
+    ? `\n## About This Website\n\n${siteDescription}\n\nUse this context to identify relevant content (products, navigation, etc.).\n`
+    : "";
+
+  // Defense mode: include allegations and defense framing
+  if (mode === "defense") {
+    return siteContext + buildDefenseGoalSection(goal, config, allegations);
+  }
+
+  // Checkout goal: include e-commerce mental model
+  if (goal === "checkout") {
+    return siteContext + buildCheckoutGoalSection(config);
+  }
+
+  // Other goals: standard section
+  return siteContext + buildStandardGoalSection(goal, config);
+}
+
+function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, allegations?: string): string {
+  const allegationSection = allegations ? `
+## The Allegation
+
+The plaintiff claims: "${allegations}"
+
+Your task is to demonstrate they're wrong by completing ${goal} successfully.
+If the allegation mentions specific items or features, prioritize finding and
+using those specific things. Your successful navigation becomes legal evidence.
+` : "";
+
+  return `
+${allegationSection}
+## Your Goal: ${goal} (Defense Mode)
+
+${config.description}
+
+Your successful navigation demonstrates accessibility. Document your path.
+
+Only declare the site inaccessible if you've tried semantic navigation, Tab,
+and linear traversal, and none could make progress. Explain what you tried.
+
+When done, call finish_audit with goal_achieved true or false and a summary.`;
+}
+
+function buildCheckoutGoalSection(config: GoalConfig): string {
+  return `
+## Your Goal: Checkout
+
+${config.description}
+
+## E-Commerce Mental Model
+
+**Your mindset**: You're an expert blind shopper testing if checkout works. Speed matters.
+- Pick the first product you encounter - don't browse or compare
+- Use test data for forms (test@example.com, 555-1234, Test User, 12345)
+- Goal: Reach "Order Confirmed" or similar success message
+
+**How to recognize actual products** (this is critical):
+
+Products are announced with:
+- A name that sounds like clothing/item: "Silk Blouse", "Wool Coat", "Leather Bag"
+- Often followed by price: "$299", "USD 150", "EUR 89"
+- Sometimes with size or color options nearby
+
+Products are not:
+- "VIEW DETAILS" alone (this is a generic link, could be anything)
+- "Terms of Service", "Privacy Policy", "Returns" - these are footer/policy links
+- "Sign Up", "Subscribe", "Newsletter" - these are marketing
+- Headings about "Shipping", "Returns", "Holiday Sale" - these are info, not products
+
+**Product navigation strategy**:
+1. Use \`findNextLink\` repeatedly to scan link text
+2. Listen for names (not generic actions like "View" or "Shop")
+3. When you hear something that sounds like an item name WITH a price, that's a product
+4. If you hear "Shop [Category]" or "View All [Category]", click it to reach product listings
+
+**Common e-commerce patterns**:
+
+Where things typically live:
+- **Cart/Basket**: Usually in header (top right), announced as "Cart (N items)" or "Shopping bag"
+- **Product Listings**: After navigation, as links with item names
+- **Prices**: Listen for "$", "EUR", "price"
+- **Add to Cart**: On product detail page - but often a link, not a button
+- **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout"
+
+**Note: "Buy" is usually a link, not a button.**
+Most e-commerce sites implement "Buy", "Add to Cart", "Shop Now" as styled <a> links.
+- If findNextButton doesn't find purchase options, use findNextLink
+- Listen for links containing: "Buy", "Add to", "Shop", "Order", "Get"
+- Don't assume purchase CTAs are buttons - try both link and button navigation
+
+**Navigation priority for shopping:**
+1. First: findNextLink - finds "Buy", "Shop", "Add to Cart" (most CTAs are links)
+2. Second: findNextHeading - finds product sections
+3. Last: findNextButton - only finds page actions (menus, modals, carousels)
+
+If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
+you're in a carousel - stop using findNextButton and switch to findNextLink.
+
+**Expanded menus - explore before moving on:**
+When you expand a category menu, the subcategories and products are inside it.
+- After expanding, use \`next\` to walk through the menu contents step by step
+- Semantic jumps (findNextLink) can leap past menu contents to the next section
+- If you suddenly hear a different category, you've left the menu - go back with \`previous\`
+
+TYPICAL E-COMMERCE FLOW:
+1. Find shop/category link: "Shop All", "Women", "New Arrivals", "Dresses"
+2. Find product link: Listen for actual product NAME with price
+3. Click product to view details
+4. Find and click "Add to Cart" button
+5. Go to cart: Look for "Cart" link
+6. Start checkout: Find "Checkout" button
+
+**BACKTRACKING**: If findNextLink jumps you to an unrelated section:
+- Use \`findPreviousLink\` to go back toward the product
+- Use \`previous\` to step backward through elements
+- The button you want is BETWEEN where you were and where you landed
+
+**SUCCESS**: Call finish_audit when you hear order confirmation.
+**BLOCKERS**: If stuck after trying multiple navigation methods, report and finish.`;
+}
+
+function buildStandardGoalSection(goal: AuditGoal, config: GoalConfig): string {
+  return `
+## Your Goal: ${goal.toUpperCase()}
+
+${config.description}
+
+YOUR APPROACH:
+1. Handle any dialogs/banners first (accept cookies if asked)
+2. Orient yourself - find main content area
+3. Work systematically toward your goal
+
+LISTEN FOR SUCCESS:
+${config.success_indicators.map(s => `- "${s}"`).join("\n")}
+
+WATCH FOR PROBLEMS:
+${config.failure_indicators.map(f => `- "${f}"`).join("\n")}
+
+When done (goal achieved OR blocked), call finish_audit with summary.`;
+}
+
+// =============================================================================
+// System Prompt Builder
+// =============================================================================
+
+/**
+ * Build the SYSTEM prompt for the single-step Grok agent.
+ * Includes full HARNESS_BASE + navigation principles + goal section.
+ * Grok handles reasoning internally with thinking tokens.
+ */
+export function buildSystemPrompt(
+  mode: AuditMode,
+  goal: AuditGoal,
+  allegations?: string,
+  siteDescription?: string
+): string {
+  const navigationKnowledge = mode === "defense"
+    ? DEFENSE_NAVIGATION_PRINCIPLES
+    : AUDIT_NAVIGATION_STRATEGY;
+
+  // Build goal-specific section
+  const goalSection = buildGoalSection(goal, mode, allegations, siteDescription);
+
+  // Compose: HARNESS_BASE + SITE_KNOWLEDGE + navigation + goal
+  return HARNESS_BASE + SITE_KNOWLEDGE + navigationKnowledge + goalSection;
+}
+
+// =============================================================================
+// User Message Builder
+// =============================================================================
+
+/**
+ * Build the USER message for each agent step.
+ * Includes current VoiceOver announcement, memory, and thinking structure.
+ */
+export function buildUserMessage(
+  heard: string,
+  goal: AuditGoal,
+  mode: AuditMode,
+  memory: MemoryEntry[],
+  stuckWarning: string | null
+): string {
+  const goalStatement = getGoalStatement(goal, mode);
+  const formattedMemory = formatMemory(memory);
+  const goalContext = getGoalContext(goal, mode);
+
+  return `You are navigating a website using VoiceOver as a blind user would.
+
+## Goal
+${goalStatement}
+
+# NOW: VoiceOver just announced
+"${heard}"
+
+Base your decision on THIS announcement. The history below is just context.
+
+## History (context only - do not confuse with current state)
+${formattedMemory}
+${stuckWarning ? `\n⚠️ ${stuckWarning}\n` : ""}
+
+Think through this step by step:
+
+1. WHAT DID I JUST HEAR? (analyze the NOW announcement above, not history)
+   Describe what VoiceOver announced. What type of element is this?
+   (link, button, heading, text, container, dialog, navigation area, etc.)
+
+2. WHERE AM I?
+   Based on the announcement and my recent actions, where am I on this page?
+   (cookie banner, navigation, main content, popup, form, product listing, etc.)
+
+3. AM I MAKING PROGRESS?
+   Look at my recent actions. Did my last action produce a change?
+   Am I stuck repeating the same thing? Am I moving toward my goal?
+
+4. WHAT SHOULD I DO NEXT?
+   ${goalContext}
+
+   Consider: What would get me closer to my goal from here?
+
+After reasoning through these questions, call exactly ONE tool to execute your decision.`;
+}
+
+// =============================================================================
+// Goal Statement Helper
+// =============================================================================
+
+function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
+  const goals: Record<AuditGoal, string> = {
+    explore: "Explore the page to understand its structure and identify any accessibility issues",
+    checkout: "Find a product, add it to cart, and proceed toward checkout",
+    login: "Find and complete the login process",
+    form: "Find a form, fill it out, and submit it",
+    search: "Find the search feature, perform a search, and verify results appear",
+    test_commands: "Systematically test each VoiceOver command",
+  };
+
+  // Defense mode: emphasize the SPECIFIC product from allegation
+  if (mode === "defense" && goal === "checkout") {
+    return `Prove accessibility: Find the specific product mentioned in the allegation (see system prompt), add it to cart, proceed to checkout.`;
+  }
+
+  if (mode === "defense") {
+    return `Prove this site is accessible: ${goals[goal]}`;
+  }
+
+  return goals[goal];
+}
+
+// =============================================================================
+// Goal Context Helper
+// =============================================================================
+
+function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
+  // Defense mode + checkout: focus on SPECIFIC product from allegation
+  if (mode === "defense" && goal === "checkout") {
+    return `For checkout (defense mode), find and purchase the specific product from the allegation.
+
+   **Finding the product** - you have options:
+
+   Search is often the fastest path if the site has a search function.
+   Look for "Search" links or buttons in the navigation area. After activating
+   search, type the product name and press Enter.
+
+   Category navigation also works well - following links like "Mac" then
+   "MacBook Pro" can get you to the product.
+
+   The key is recognizing when you're making progress toward the product
+   versus wandering through navigation menus. If you've cycled through
+   Store, Mac, iPad, iPhone menu buttons multiple times, try a different
+   approach like findNextLink or Tab.
+
+   **Text field warning**: If you land on a text field inside a "web dialog",
+   it's likely an email popup, not search. Press Escape first.
+
+   **Purchase CTAs**: "Add to Cart", "Buy", "Add to Bag" are usually links, not buttons.
+   Use findNextLink for shopping actions, findNextButton for page controls.
+
+   **After page transitions**: When you hear "[Title] web content", the page loaded.
+   Use findNextHeading 2-3 times to enter main content before looking for product actions.
+
+   **Backtracking - don't lose your position**:
+   If you're on a product page (heard product name, config options, price) and then
+   findNextLink/Button lands you on something unrelated (promo, different product, footer):
+   - You overshot. Use findPreviousLink or findPreviousButton to go back
+   - The "Add to Cart" is probably BETWEEN where you were and where you landed
+   - Don't keep going forward - backtrack to the product area
+
+   **"[N] items" means nested content - use interact to explore**
+   When VoiceOver says "[N] items", there are child elements inside this container.
+   Semantic navigation skips over children. Use \`interact\` to enter, then \`next\` to explore.
+
+   SUCCESS = Find the alleged product, add it to cart, call finish_audit.`;
+  }
+
+  // Get base context for the goal
+  const contexts: Record<AuditGoal, string> = {
+    checkout: `For checkout, I need to:
+   - Find ANY product (look for product names, prices, "shop", "collection" links)
+   - Click on a product to view it
+   - Find and click "Add to Cart" or similar
+   - Find the cart and proceed to checkout
+
+   If I hear a product name or shopping-related link, I should probably click it.
+   If I'm stuck, I should try heading navigation to find product sections.`,
+
+    login: `For login, I need to:
+   - Find the login link or button
+   - Find the username/email and password fields
+   - Enter credentials and submit
+
+   If I hear "login", "sign in", or form fields, I'm on the right track.`,
+
+    form: `For forms, I need to:
+   - Find form fields (text inputs, checkboxes, etc.)
+   - Fill them out using type_text
+   - Find and click the submit button
+
+   If I hear form labels or input fields, I should interact with them.`,
+
+    search: `For search, I need to:
+   - Find the search input field
+   - Type a search query
+   - Submit and verify results appear
+
+   Search is often in the header/navigation area.`,
+
+    explore: `For exploration, I should:
+   - Navigate through the page structure using headings
+   - Check that interactive elements are properly labeled
+   - Note any accessibility issues I encounter
+
+   Use heading navigation to understand page structure efficiently.`,
+
+    test_commands: `For command testing, I should:
+   - Systematically test each VoiceOver command
+   - Note which commands work and which fail
+   - Document any hangs or errors
+
+   Test methodically through all available navigation commands.`,
+  };
+
+  const baseContext = contexts[goal] || contexts.explore;
+
+  // Defense mode: add defense framing
+  if (mode === "defense") {
+    return `${baseContext}
+
+   **Defense mode**: Every successful action is legal evidence. Document what worked.
+   If stuck, try multiple methods (semantic, Tab, next) before declaring failure.`;
+  }
+
+  return baseContext;
+}
+
+// =============================================================================
+// State Message Formatter (for conversation logging)
 // =============================================================================
 
 export function formatStateMessage(
@@ -617,3 +1000,61 @@ export function formatStateMessage(
   return lines.join("\n");
 }
 
+// =============================================================================
+// Memory Formatting (internal)
+// =============================================================================
+
+function formatMemory(memory: MemoryEntry[]): string {
+  if (memory.length === 0) {
+    return "This is my first action - no history yet.";
+  }
+
+  // NO TRUNCATION - agent needs full context to understand field types, labels, etc.
+  return memory.map(m => {
+    const status = m.changed ? "" : " (no change)";
+    return `${m.step}. ${m.action}${status} → "${m.heard}"`;
+  }).join("\n");
+}
+
+// =============================================================================
+// Stuck Detection
+// =============================================================================
+
+export function detectStuckPattern(memory: MemoryEntry[]): string | null {
+  if (memory.length < 3) return null;
+
+  const last3 = memory.slice(-3);
+
+  // Check for same announcement repeating with DIFFERENT actions (true stuck)
+  const firstHeard = last3[0].heard.toLowerCase().slice(0, 50);
+  const allSameAnnouncement = last3.every(m =>
+    m.heard.toLowerCase().slice(0, 50) === firstHeard
+  );
+  const differentActions = new Set(last3.map(m => m.action)).size >= 2;
+
+  if (allSameAnnouncement && differentActions) {
+    return `Stuck pattern: Same announcement after ${last3.length} different actions. This element is a dead end - it won't respond to navigation commands. To escape: use goBack to return to previous page, or jumpToTop to reset, or refreshPage as a last resort. Don't keep trying commands on this element.`;
+  }
+
+  // Check for same announcement repeating with SAME action (loop)
+  if (allSameAnnouncement && !differentActions) {
+    return `Loop detected: Repeating the same action and getting the same result. The command "${last3[0].action}" won't produce different results. Try a different command entirely: if using findNext*, try Tab. If using Tab, try next. If nothing works, use goBack or jumpToTop.`;
+  }
+
+  // Check for repeated "not found"
+  const notFoundCount = last3.filter(m =>
+    m.heard.toLowerCase().includes("not found")
+  ).length;
+
+  if (notFoundCount >= 2) {
+    return `Multiple "not found" responses - semantic navigation is failing. This area has no headings/links/buttons or they're not properly coded. Switch strategy: use Tab to find focusable elements, or use next to walk linearly. If still stuck, jumpToTop to find main content.`;
+  }
+
+  // Check for no changes
+  const noChangeCount = last3.filter(m => !m.changed).length;
+  if (noChangeCount >= 3) {
+    return `Last 3 actions produced no change. Your commands are not moving you forward. If using semantic nav (findNext*), try Tab. If Tab is stuck, try next. If nothing moves you, use goBack or jumpToTop to reset position.`;
+  }
+
+  return null;
+}
