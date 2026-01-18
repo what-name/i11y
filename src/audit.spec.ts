@@ -56,7 +56,7 @@ interface LLMMessage {
  */
 interface AccumulatedContext {
   siteType: string;           // "e-commerce", "informational", "login form", "unknown"
-  dismissedPopups: string[];  // ["email signup", "cookie banner"]
+  encounteredPopups: string[];  // ["email signup", "cookie banner"] - things we've SEEN (not necessarily dismissed)
   foundFeatures: string[];    // ["search button", "main navigation", "product grid"]
   searchActivated: boolean;   // True if search was activated (for silent dialog handling)
 }
@@ -77,17 +77,15 @@ function updateAccumulatedContext(context: AccumulatedContext, heard: string, ac
     }
   }
 
-  // Track dismissed popups
-  if (action.includes("Escape") || action.includes("act")) {
-    if (heardLower.includes("cookie") || heardLower.includes("accept")) {
-      if (!context.dismissedPopups.includes("cookie banner")) {
-        context.dismissedPopups.push("cookie banner");
-      }
+  // Track encountered popups (when we HEAR about them, not when dismissed)
+  if (heardLower.includes("cookie") || heardLower.includes("consent")) {
+    if (!context.encounteredPopups.includes("cookie banner")) {
+      context.encounteredPopups.push("cookie banner");
     }
-    if (heardLower.includes("email") || heardLower.includes("subscribe") || heardLower.includes("newsletter")) {
-      if (!context.dismissedPopups.includes("email signup")) {
-        context.dismissedPopups.push("email signup");
-      }
+  }
+  if (heardLower.includes("email") && (heardLower.includes("field") || heardLower.includes("address") || heardLower.includes("subscribe"))) {
+    if (!context.encounteredPopups.includes("email popup")) {
+      context.encounteredPopups.push("email popup");
     }
   }
 
@@ -123,8 +121,8 @@ function formatAccumulatedContext(context: AccumulatedContext): string {
     parts.push(`Site type: ${context.siteType}`);
   }
 
-  if (context.dismissedPopups.length > 0) {
-    parts.push(`Dismissed: ${context.dismissedPopups.join(", ")}`);
+  if (context.encounteredPopups.length > 0) {
+    parts.push(`Saw: ${context.encounteredPopups.join(", ")}`);
   }
 
   if (context.foundFeatures.length > 0) {
@@ -183,7 +181,7 @@ test.describe("Accessibility Audit", () => {
     // Initialize accumulated context for mental model building
     const accumulatedContext: AccumulatedContext = {
       siteType: "unknown",
-      dismissedPopups: [],
+      encounteredPopups: [],
       foundFeatures: [],
       searchActivated: false,
     };
@@ -203,8 +201,11 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
 `);
 
     // Navigate to target URL
+    // Use domcontentloaded + manual wait instead of networkidle (which hangs on analytics-heavy sites)
     console.log("🌐 Navigating to page...");
-    await page.goto(AUDIT_URL, { waitUntil: "load" });
+    await page.goto(AUDIT_URL, { waitUntil: "domcontentloaded", timeout: 30000 });
+    // Give JS frameworks time to render (React, Vue, etc.) but don't wait for all network
+    await new Promise(resolve => setTimeout(resolve, 2000));
 
     // Trigger Guidepup logging with VO-Z command (repeat last spoken phrase)
     // On German QWERTZ keyboards, use 'y' because VoiceOver commands use US QWERTY physical positions
@@ -220,8 +221,9 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
     // This is NOT the Playwright anti-pattern: we're waiting for an OS-level screen reader
     // process that has no external signal we can poll. VoiceOver's accessibility tree
     // building after page focus is outside Playwright's domain - no events to listen to.
+    // 3s is needed for JS-heavy sites with overlays (accessiBe, etc) to fully initialize
     console.log("🔊 Waiting for VoiceOver accessibility tree...");
-    await new Promise(resolve => setTimeout(resolve, 1000));
+    await new Promise(resolve => setTimeout(resolve, 3000));
 
     // Get initial position for logging
     const initPhrases = await voiceOver.spokenPhraseLog();
@@ -271,8 +273,18 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       let heard: string;
       let noChangeDetected = false;
       
-      // Filter out empty strings from phrases - spokenPhraseLog can return [""] 
-      const filteredPhrases = allPhrases.filter(p => p && p.trim() !== "");
+      // Filter out empty strings and system noise from phrases
+      const filteredPhrases = allPhrases.filter(p => {
+        if (!p || p.trim() === "") return false;
+        // Filter out macOS system messages that VoiceOver reads
+        const noise = [
+          "Playwright is not responding",
+          "Application is not responding",
+          "Force Quit",
+          "is not responding"
+        ];
+        return !noise.some(n => p.includes(n));
+      });
       const currentPhrases = filteredPhrases.join(" | ");
       
       // Helper for focus info used in actionable messages
@@ -321,7 +333,7 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         
         if (auditState.stuckCounter >= 5) {
           console.log(`   🔄 Attempting recovery...`);
-          const recovered = await attemptRecovery(voiceOver, auditState.stuckCounter);
+          const recovered = await attemptRecovery(voiceOver, page, auditState.stuckCounter);
           if (!recovered) {
             console.log(`   ❌ Recovery failed, reporting blocker`);
             auditState.issuesReported.push({
@@ -385,17 +397,9 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         { role: "user", content: thinkingUserPrompt }
       ];
 
-      // DEBUG: Log full thinking context on first step
+      // Log raw message object on first step
       if (step === 1) {
-        console.log(`\n${"=".repeat(60)}`);
-        console.log(`📋 THINKING SYSTEM PROMPT (${thinkingSystemPrompt.length} chars):`);
-        console.log(`${"=".repeat(60)}`);
-        console.log(thinkingSystemPrompt);
-        console.log(`\n${"=".repeat(60)}`);
-        console.log(`📋 THINKING USER PROMPT:`);
-        console.log(`${"=".repeat(60)}`);
-        console.log(thinkingUserPrompt);
-        console.log(`${"=".repeat(60)}\n`);
+        console.log("RAW THINKING MESSAGES:", JSON.stringify(thinkingMessages, null, 2));
       }
 
       let thinkingResult: ThinkingResult | null = null;
@@ -407,8 +411,8 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         const thinkingCompletion: any = await client.chat.completions.create({
           model: MODEL_ID,
           messages: thinkingMessages as any,
-          temperature: 0.6,
-          top_p: 0.85,
+          temperature: 0.7,
+          top_p: 0.95,
           max_tokens: 800,
           // NO tools - pure reasoning
         });
@@ -554,16 +558,19 @@ Call the appropriate tool for this action. For report_finding/finish_audit, use 
               await voiceOver.clearSpokenPhraseLog();
             } catch (e) { /* ignore */ }
 
+            // Use Playwright keyboard directly - more reliable than voiceOver.type()
+            // voiceOver.type() has known issues in WebKit
             try {
-              await voiceOver.type(args.text);
+              await page.keyboard.type(args.text, { delay: 50 });
+              console.log(`   ✅ Text entered via Playwright keyboard`);
             } catch (e) {
-              console.log(`   ⚠️ type_text may have failed`);
+              console.log(`   ⚠️ type_text failed: ${e}`);
             }
 
             messages.push({
               role: "tool",
               tool_call_id: toolCall.id,
-              content: `Typed: "${args.text}"`,
+              content: `Typed: "${args.text}". IMPORTANT: Now press Enter to submit the search/form.`,
             });
 
           } else if (fn.name === "report_finding") {
@@ -769,6 +776,8 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
     case "act":
       // Testing without capture: "initial" - timeout safety valve should prevent hangs
       await voiceOver.act();
+      // Wait for DOM to update after button click (dialogs closing, forms submitting, etc.)
+      await new Promise(resolve => setTimeout(resolve, 1000));
       break;
     case "interact":
       // Testing without capture: "initial" - timeout safety valve should prevent hangs
@@ -782,6 +791,10 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
       if (key) {
         // Testing without capture: "initial" - timeout safety valve should prevent hangs
         await voiceOver.press(key);
+        // Wait for DOM updates after key press (Enter submits forms, Escape dismisses dialogs)
+        if (key === "Enter" || key === "Escape") {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+        }
       }
       break;
 
@@ -869,10 +882,16 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
 /**
  * Attempt recovery when stuck
  */
-async function attemptRecovery(voiceOver: any, stuckCount: number): Promise<boolean> {
+async function attemptRecovery(voiceOver: any, page: any, stuckCount: number): Promise<boolean> {
   const strategyIndex = Math.floor((stuckCount - 5) / 3);
-  
+
   const strategies = [
+    async () => {
+      // goBack first - cleanly exits overlay/popup context
+      console.log(`   🔄 Recovery: trying goBack (browser back)`);
+      await page.goBack({ waitUntil: "load" });
+      await new Promise(resolve => setTimeout(resolve, 2000)); // Let page settle
+    },
     async () => {
       console.log(`   🔄 Recovery: trying findNextHeading`);
       await voiceOver.perform(voiceOver.keyboardCommands.findNextHeading);

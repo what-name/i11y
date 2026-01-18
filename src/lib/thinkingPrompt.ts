@@ -10,7 +10,7 @@
  */
 
 import type { AuditGoal, AuditMode, GoalConfig } from "./prompts.js";
-import { HARNESS_BASE, AUDIT_NAVIGATION_STRATEGY, DEFENSE_NAVIGATION_PRINCIPLES, GOAL_CONFIGS } from "./prompts.js";
+import { HARNESS_BASE, SITE_KNOWLEDGE, AUDIT_NAVIGATION_STRATEGY, DEFENSE_NAVIGATION_PRINCIPLES, GOAL_CONFIGS } from "./prompts.js";
 
 // =============================================================================
 // Types
@@ -34,7 +34,7 @@ export interface ThinkingResult {
 // =============================================================================
 
 const THINKING_ROLE = `
-=== YOUR ROLE ===
+## Your Role
 
 You are the THINKING step of an accessibility testing AI. You reason through
 what VoiceOver announced and decide what action to take next.
@@ -42,7 +42,7 @@ what VoiceOver announced and decide what action to take next.
 You have NO tools - you only think and decide. Your decision will be executed
 by the executor step that follows.
 
-=== AVAILABLE ACTIONS ===
+## Available Actions
 
 The executor can call these tools based on your decision:
 
@@ -64,7 +64,7 @@ The executor can call these tools based on your decision:
 **finish_audit** - Complete the audit:
   Provide: summary, goal_achieved (true/false)
 
-=== OUTPUT FORMAT ===
+## Output Format
 
 Think through your reasoning naturally, then end with your decision.
 Do NOT use markdown formatting (no ** or other markup).
@@ -98,7 +98,8 @@ export function buildThinkingSystemPrompt(
   // Build goal-specific section
   const goalSection = buildGoalSection(goal, mode, allegations, siteDescription);
 
-  return HARNESS_BASE + navigationKnowledge + goalSection + THINKING_ROLE;
+  // Compose: HARNESS_BASE + SITE_KNOWLEDGE + navigation + goal + role
+  return HARNESS_BASE + SITE_KNOWLEDGE + navigationKnowledge + goalSection + THINKING_ROLE;
 }
 
 // =============================================================================
@@ -110,7 +111,7 @@ function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string
 
   // Site context section (if provided)
   const siteContext = siteDescription
-    ? `\n=== ABOUT THIS WEBSITE ===\n\n${siteDescription}\n\nUse this context to identify relevant content (products, navigation, etc.).\n`
+    ? `\n## About This Website\n\n${siteDescription}\n\nUse this context to identify relevant content (products, navigation, etc.).\n`
     : "";
 
   // Defense mode: include allegations and defense framing
@@ -129,7 +130,7 @@ function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string
 
 function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, allegations?: string): string {
   const allegationSection = allegations ? `
-=== YOUR MISSION: DISPROVE THIS ALLEGATION ===
+## Your Mission: Disprove This Allegation
 
 The plaintiff claims: "${allegations}"
 
@@ -144,11 +145,11 @@ SUCCESS = Complete the task using the specific items mentioned in the allegation
 
   return `
 ${allegationSection}
-=== YOUR GOAL: ${goal.toUpperCase()} (DEFENSE MODE) ===
+## Your Goal: ${goal.toUpperCase()} (Defense Mode)
 
 ${config.description}
 
-**CRITICAL**: You are proving this site IS accessible. Your successful navigation is LEGAL EVIDENCE.
+**Important**: You are proving this site IS accessible. Your successful navigation is LEGAL EVIDENCE.
 
 **SUCCESS**: Complete the task. Document your navigation path as evidence of accessibility.
 
@@ -160,11 +161,11 @@ When done: Call finish_audit with goal_achieved: true/false and detailed summary
 
 function buildCheckoutGoalSection(config: GoalConfig): string {
   return `
-=== YOUR GOAL: CHECKOUT ===
+## Your Goal: Checkout
 
 ${config.description}
 
-=== E-COMMERCE MENTAL MODEL ===
+## E-Commerce Mental Model
 
 **YOUR MINDSET**: You're an expert blind shopper testing if checkout WORKS. Speed matters.
 - Pick the FIRST product you encounter - don't browse or compare
@@ -199,7 +200,7 @@ WHERE THINGS TYPICALLY LIVE:
 - **Add to Cart**: On product detail page - BUT often a LINK not a button!
 - **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout"
 
-**CRITICAL: "Buy" is usually a LINK, not a button!**
+**Note: "Buy" is usually a LINK, not a button!**
 Most e-commerce sites implement "Buy", "Add to Cart", "Shop Now" as styled <a> links.
 - If findNextButton doesn't find purchase options, use findNextLink
 - Listen for links containing: "Buy", "Add to", "Shop", "Order", "Get"
@@ -213,6 +214,12 @@ Most e-commerce sites implement "Buy", "Add to Cart", "Shop Now" as styled <a> l
 If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
 you're in a carousel - STOP using findNextButton and switch to findNextLink.
 
+**EXPANDED MENUS - EXPLORE BEFORE MOVING ON:**
+When you expand a category menu, the subcategories and products are INSIDE it.
+- After expanding, use \`next\` to walk through the menu contents step by step
+- Semantic jumps (findNextLink) can leap past menu contents to the next section
+- If you suddenly hear a different category, you've left the menu - go back with \`previous\`
+
 TYPICAL E-COMMERCE FLOW:
 1. Find shop/category link: "Shop All", "Women", "New Arrivals", "Dresses"
 2. Find product link: Listen for actual product NAME with price
@@ -221,13 +228,18 @@ TYPICAL E-COMMERCE FLOW:
 5. Go to cart: Look for "Cart" link
 6. Start checkout: Find "Checkout" button
 
+**BACKTRACKING**: If findNextLink jumps you to an unrelated section:
+- Use \`findPreviousLink\` to go back toward the product
+- Use \`previous\` to step backward through elements
+- The button you want is BETWEEN where you were and where you landed
+
 **SUCCESS**: Call finish_audit when you hear order confirmation.
 **BLOCKERS**: If stuck after trying multiple navigation methods, report and finish.`;
 }
 
 function buildStandardGoalSection(goal: AuditGoal, config: GoalConfig): string {
   return `
-=== YOUR GOAL: ${goal.toUpperCase()} ===
+## Your Goal: ${goal.toUpperCase()}
 
 ${config.description}
 
@@ -282,18 +294,21 @@ export function buildThinkingPrompt(
 
   return `You are navigating a website using VoiceOver as a blind user would.
 
-YOUR GOAL: ${goalStatement}
+## Goal
+${goalStatement}
 
-VOICEOVER JUST ANNOUNCED: "${heard}"
+# NOW: VoiceOver just announced
+"${heard}"
 
-YOUR RECENT ACTIONS:
+Base your decision on THIS announcement. The history below is just context.
+
+## History (context only - do not confuse with current state)
 ${formattedMemory}
-${stuckWarning ? `\n📍 CONTEXT & WARNINGS:\n${stuckWarning}\n` : ""}
----
+${stuckWarning ? `\n⚠️ ${stuckWarning}\n` : ""}
 
 Think through this step by step:
 
-1. WHAT DID I HEAR?
+1. WHAT DID I JUST HEAR? (analyze the NOW announcement above, not history)
    Describe what VoiceOver announced. What type of element is this?
    (link, button, heading, text, container, dialog, navigation area, etc.)
 
@@ -343,97 +358,39 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
 // =============================================================================
 
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
-  // Defense mode + checkout: be SPECIFIC about the target product
+  // Defense mode + checkout: focus on SPECIFIC product from allegation
   if (mode === "defense" && goal === "checkout") {
-    return `For checkout (DEFENSE MODE), I need to find and purchase the SPECIFIC product mentioned in the allegation.
+    return `For checkout (DEFENSE MODE), find and purchase the SPECIFIC product from the allegation.
 
-   === UNDERSTANDING E-COMMERCE SITE STRUCTURE ===
+   **FINDING THE PRODUCT** - you have options:
 
-   E-commerce sites have a predictable hierarchy. Understanding this helps you navigate efficiently:
+   Search is often the fastest path if the site has a search function.
+   Look for "Search" links or buttons in the navigation area. After activating
+   search, type the product name and press Enter.
 
-   LAYER 1 - MARKETING INTERRUPTIONS (dismiss these first):
-   - Email signup popups: "Subscribe", "Newsletter", "Enter your email"
-   - Cookie consent banners: "Accept cookies", "Privacy settings"
-   - Chat widgets: "Need help?", "Chat with us"
-   These appear early and want your attention. They are NOT where you shop.
-   Action: Press Escape or find close button, then continue.
+   Category navigation also works well - following links like "Mac" then
+   "MacBook Pro" can get you to the product.
 
-   LAYER 2 - SITE HEADER (where search lives):
-   - Search: "Search", "Search products", magnifying glass icon
-   - Main navigation: Categories like "Shop", "Products", "Collections"
-   - Cart: "Cart", "Bag", "Shopping bag"
-   Search is your FASTEST path to a specific product.
+   The key is recognizing when you're making progress toward the product
+   versus wandering through navigation menus. If you've cycled through
+   Store, Mac, iPad, iPhone menu buttons multiple times, try a different
+   approach like findNextLink or Tab.
 
-   LAYER 3 - MAIN CONTENT (products live here):
-   - Product listings: Names + prices ("Silk Blouse $99")
-   - Product pages: Details, configuration, "Add to Cart"
+   **TEXT FIELD WARNING**: If you land on a text field inside a "web dialog",
+   it's likely an email popup, not search. Press Escape first.
 
-   === TEXT FIELDS: KNOW WHAT YOU'RE TYPING INTO ===
+   **PURCHASE CTAs**: "Add to Cart", "Buy", "Add to Bag" are usually LINKS, not buttons.
+   Use findNextLink for shopping actions, findNextButton for page controls.
 
-   When you land on a text field, LISTEN to the full announcement before acting:
+   **AFTER PAGE TRANSITIONS**: When you hear "[Title] web content", the page loaded.
+   Use findNextHeading 2-3 times to enter main content before looking for product actions.
 
-   MARKETING FIELDS (do NOT type product names here):
-   - "email", "subscribe", "newsletter", "sign up"
-   - Often inside "web dialog" or "popup"
-   - Have nearby buttons like "Submit", "Sign Up", "Subscribe"
-   Action: Press Escape or Tab away. These are distractions.
-
-   SEARCH FIELDS (type product name here):
-   - "search", "find", "looking for", or placeholder like "Search products..."
-   - Usually in the site header, NOT inside popups
-   - Have nearby button like "Search" or magnifying glass
-   Action: Type the product name, then press Enter.
-
-   KEY INSIGHT: If VoiceOver says "text field inside web dialog" and you haven't
-   dismissed the marketing popup yet, it's probably an email field. Dismiss it first.
-
-   === USING SEARCH EFFECTIVELY (CRITICAL FOR SPECIFIC PRODUCTS) ===
-
-   Search is your FASTEST path to a specific product. When you have a product name from the allegation:
-
-   STEP 1: Find search
-   - Use findNextButton or findNextTextField in header area
-   - Listen for: "search", "Search button", "Search dialog", "Search products"
-
-   STEP 2: Activate search
-   - Use "act" on the search button
-   - IMPORTANT: Search dialogs often open SILENTLY (no VoiceOver announcement)
-   - "No speech detected" after activating search is NORMAL - it means the search field opened
-
-   STEP 3: Type IMMEDIATELY after activation
-   - Even if VoiceOver said nothing after "act", the search field is probably ready
-   - Type the EXACT product name from the allegation
-   - Example: type_text text="LED Pro Red Light Head Cap"
-   - Don't wait for confirmation. Don't navigate away. Just type.
-
-   STEP 4: Submit the search
-   - Press Enter after typing
-   - Wait for results page to load
-
-   STEP 5: Navigate results
-   - Use findNextLink to scan product names in search results
-   - The product you searched for should appear in the results
-
-   KEY INSIGHT: When you activate a search button and hear nothing, that's SUCCESS not failure.
-   The search field is waiting for your input. Type your search term immediately.
-
-   === NAVIGATION PRIORITIES ===
-
-   For finding products:
-   1. SEARCH first - it's 10x faster for specific products
-   2. Category links second - "Shop All", "Products", relevant category names
-   3. Headings third - to understand page structure
-
-   For purchase actions:
-   - "Add to Cart", "Buy", "Add to Bag" are usually LINKS, not buttons
-   - Use findNextLink before findNextButton for shopping CTAs
-   - If findNextButton keeps finding carousel controls (Play, Pause, Previous, Next), switch to findNextLink
-
-   === IF YOU GET LOST ===
-
-   - goBack: Return to previous page (like browser back button)
-   - jumpToTop: Reset to page start and try again
-   - Escape: Dismiss popups and overlays
+   **BACKTRACKING - DON'T LOSE YOUR POSITION**:
+   If you're on a product page (heard product name, config options, price) and then
+   findNextLink/Button lands you on something UNRELATED (promo, different product, footer):
+   - You overshot! Use findPreviousLink or findPreviousButton to go BACK
+   - The "Add to Cart" is probably BETWEEN where you were and where you landed
+   - Don't keep going forward - backtrack to the product area
 
    SUCCESS = Find the SPECIFIC alleged product, add it to cart, call finish_audit.`;
   }
