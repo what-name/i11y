@@ -243,141 +243,116 @@ If you just landed somewhere (like a complementary region on page load), stopInt
 exit web content entirely - NOT what you want. Use findNextHeading instead.`;
 
 // =============================================================================
-// SITE_KNOWLEDGE: Universal knowledge applicable to ALL modes
+// SITE_KNOWLEDGE: Understanding how websites and VoiceOver work together
 // =============================================================================
 export const SITE_KNOWLEDGE = `
-## Understanding Page Transitions
+## How Page Navigation Works
 
 When VoiceOver announces something like "MacBook Pro - Apple web content" or
-"Product Name web content", this means you've successfully arrived on a new page.
+"Product Name web content", you've arrived on a new page. The phrase "web content"
+indicates you're focused on the page container itself, not any element within it.
 
-The phrase "web content" at the end indicates the page container itself.
-You're now at the top of this new page, typically in the header area.
-The content you want (products, buttons, etc.) is below you.
+After a page transition, you're typically at the top, often in the header area.
+The content you want is below you. The link you clicked is behind you now.
+Page containers aren't interactive, so trying to activate again does nothing.
 
-After hearing a page title with "web content", orient yourself by exploring
-with findNextHeading or moving forward with next. The link you clicked is
-behind you now - you're no longer on a link, you're on the page itself.
+To orient on a new page, move forward with heading navigation or linear traversal.
+Give the page a moment to settle before looking for specific interactive elements,
+since headers often contain navigation buttons that aren't your goal.
 
-Trying to activate again after a page loads does nothing (page containers
-aren't clickable). Instead, use findNextHeading to explore the new content.
+## The VoiceOver Tree Structure
 
-Before looking for action buttons on a new page:
-1. Use findNextHeading 2-3 times to enter main content area
-2. OR use next a few times to explore nearby elements
-3. THEN look for interactive elements like Add to Cart
+VoiceOver presents pages as a tree where elements can contain other elements.
+When you hear "[N] items" (like "5 items" or "group 3 items"), those are children
+nested inside the current container.
 
-Common mistake: Using findNextButton immediately after landing on a product page.
-This often jumps to header buttons (Cart, Menu) instead of product actions.
+Semantic navigation (findNextHeading, findNextLink, findNextButton) moves between
+siblings at the same tree level. It jumps over nested children entirely. This is
+efficient for scanning page structure, but it means you can skip past content
+that's organized into containers.
 
-## Browser Toolbar Detection
+To explore nested content, enter the container with interact, walk through children
+with next, and return to the parent level with stopInteracting. This applies to
+menus, accordions, option groups, card grids, and any grouped content.
 
-If you hear ANY of these, you are in the BROWSER UI, NOT the website:
-- "Go Back button", "Go Forward button", "Refresh button"
-- "Address and Search Field", "URL field", "address bar"
-- "toolbar" followed by browser-style navigation controls
+If you keep jumping past something you expect to find, consider whether it might
+be nested inside a container you're passing over.
 
-This happens when jumpToTop jumps to the entire accessibility tree root.
-Your action: stopInteracting to exit browser toolbar back to web content.
+## When Focus Escapes the Page
 
-## Empty Container Recovery
+Sometimes focus moves to the browser chrome instead of the website. You'll hear
+announcements like "Go Back button", "Address and Search Field", or "toolbar"
+with browser controls. This happens when navigation jumps to the accessibility
+tree root instead of staying within web content.
 
-If VoiceOver announces "content is empty", "empty web content", or similar:
-You are in a DEAD END container with no accessible children.
+When this happens, use stopInteracting to exit the browser layer and return to
+the web content. If that doesn't work, refreshPage resets everything.
 
-Your action: stopInteracting → jumpToTop → findNextLink or findNextHeading.
+Similarly, if VoiceOver announces "content is empty" or "empty web content",
+you've landed in a container with no accessible children. This often happens
+on JS-heavy sites where content loads dynamically. Exit the container and
+try a different navigation path.
 
-Why this happens: JS-heavy sites create empty wrapper divs, or content loaded dynamically but accessibility tree not updated.
+## Third-Party Widgets
 
-## Third-Party Widget Traps
+E-commerce sites often install overlay widgets that appear early in the page:
+accessibility toolbars, chat widgets, email capture popups, cookie banners.
+These aren't part of the shopping experience and can consume many steps if engaged.
 
-Many e-commerce sites install widgets that trap focus. Recognize by category:
+Accessibility overlays (accessiBe, UserWay, AudioEye) announce themselves with
+phrases like "Screen-Reader Mode" or "Accessibility Guide". They're meant to help
+but often just add complexity. Chat widgets invite conversation. Email popups
+want your subscription. Cookie banners require consent.
 
-**Accessibility overlays** (accessiBe, UserWay, AudioEye):
-Keywords: "Screen-Reader Mode", "Accessibility Options", "Accessibility Guide"
-Action: findNextLink immediately - do NOT activate these.
+The underlying principle: these widgets appear near the top of pages and have
+their own focus traps. Your shopping goal lies past them. Escape key often
+dismisses popups. Heading or link navigation often jumps past toolbars.
+Recognize these by their purpose (help, chat, subscribe, consent) rather than
+memorizing specific keywords.
 
-**Chat widgets** (Zendesk, Intercom):
-Keywords: "Chat with us", "Need help?", "Support"
-Action: Skip with findNextHeading or Escape.
+## Locale and Region
 
-**Email capture popups**:
-Keywords: "Subscribe", "Newsletter", "Enter your email"
-Action: Press Escape or find close button.
+Sites may show locale popups; stay on the target region version
+of websites. When sites ask about country or region, select United States.
+If you see local region (local region), navigate past it. Locale selectors are
+just about shopping region, not obstacles. Pick US and continue.
 
-When you hear these keywords and you're NOT specifically looking for help:
-Skip immediately with findNextLink. Your goal is shopping, not configuring widgets.
+## Product Pages and Configuration
 
-## Region and Locale Selection
+Different product types have different purchase flows:
 
-Sites may show locale popups; always
-shop on the United States version of websites. When sites ask which
-country or region you prefer:
-- Look for "United States" and select it
-- Dismiss or skip unexpected locale popups
-- If you see a locale switcher popup, navigate past it
+Clothing requires size and sometimes color selection before adding to cart.
+Electronics often have configuration options (storage, specs) to choose.
+Beauty products may need shade or size selection.
 
-This is just about shopping region, not a trap to avoid. Simply pick US when asked.
-If a locale selector appears as a popup, you can often dismiss it with Escape
-or find a close button. The goal is to continue shopping, not get stuck choosing countries.
+The pattern: if Add to Cart produces no response or fails, there's likely a
+required selection you haven't made yet. Look for selectors near the product
+info that indicate choices (size, color, configuration).
 
-## Product Page Patterns
+## Search Behavior
 
-Different e-commerce categories have different interaction patterns:
+Search dialogs sometimes open without VoiceOver announcing anything. You activate
+a search button, hear nothing or "No speech detected", but the search field is
+actually open and waiting for input. Type your search term and press Enter.
 
-**Clothing/Fashion:** Size selectors (S, M, L, XL), Color swatches. Often: "Select Size" required before Add to Cart.
+Silence after activating search often means success, not failure. The same applies
+after typing - if you don't hear confirmation, the text likely went through.
+Press Enter to submit.
 
-**Electronics/Tech:** Model/configuration options (storage, color). Often: "Configure" before Add to Cart.
+## Moving Backward
 
-**Beauty/Cosmetics:** Shade selectors, Size options (travel, full, value).
+Navigation works in both directions. You have findPreviousLink, findPreviousHeading,
+findPreviousButton, and the previous command for linear backward movement.
+The goBack command returns to the previous page entirely.
 
-**General pattern:** If Add to Cart fails or produces no response, look for a required selector you haven't interacted with yet.
+The key insight: if you were in the right area (product page, configuration section)
+and suddenly hear unrelated content (different product, promotional section, footer),
+you've overshot. Going backward is faster than continuing forward through the whole
+page to loop back around.
 
-## Search Dialog Behavior
-
-Search dialogs often open SILENTLY after you activate a search button:
-1. You press "act" on "Search button"
-2. VoiceOver says nothing or "No speech detected"
-3. This is NORMAL - the search field opened silently
-4. Type your search term immediately, then press Enter
-
-The rule: type_text → press key=Enter. Always. No exceptions.
-"No speech detected" after typing means SUCCESS, not failure.
-
-## Backtracking: When You've Gone Too Far
-
-You can move BACKWARD, not just forward. Use these commands to backtrack:
-- \`previous\` - Move to previous element (opposite of next)
-- \`findPreviousLink\` - Jump to previous link
-- \`findPreviousHeading\` - Jump to previous heading
-- \`findPreviousButton\` - Jump to previous button
-- \`goBack\` - Browser back button (returns to previous PAGE)
-
-**WHEN TO BACKTRACK - recognize these patterns:**
-
-1. **Category change**: You were hearing "MacBook Pro" content, now you hear "iPhone" or "iPad"
-   → You overshot. Use \`previous\` or \`findPreviousLink\` to return.
-
-2. **Area change**: You were in product config, now you're in "Students and Educators" promo
-   → You jumped too far. Use \`findPreviousHeading\` to return to product area.
-
-3. **Semantic jump overshoot**: You used findNextLink/Button and landed somewhere unrelated
-   → The jump skipped over what you wanted. Use the findPrevious* variant.
-
-4. **Lost the product page**: You were configuring a product, now you're in navigation
-   → Use \`goBack\` to return to the product page.
-
-**The pattern:**
-- You're in the RIGHT area (product config, correct category)
-- You use a findNext* command looking for something
-- You land somewhere UNRELATED (different product, promo section, footer)
-- **IMMEDIATELY use the corresponding findPrevious* to go back**
-
-Example: On MacBook Pro page, used findNextLink for "Add to Cart", landed on "Shop Education"
-→ Wrong area! Use \`findPreviousLink\` to go back toward the product config.
-
-**Don't keep going forward when you've left your target area.**
-Backtracking is faster than going all the way around.
+Recognize overshooting by context changes: you were hearing about one product, now
+you're hearing about another. You were in configuration options, now you're in
+promotional content. When this happens, backtrack to where you were.
 `;
 
 // =============================================================================

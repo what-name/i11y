@@ -7,18 +7,18 @@
 
 import "dotenv/config";
 import { voiceOverTest as test } from "@guidepup/playwright";
-import Cerebras from "@cerebras/cerebras_cloud_sdk";
-import { 
-  createEvidencePath, 
-  ensureEvidenceDir, 
-  detectElementType, 
+import OpenAI from "openai";
+import {
+  createEvidencePath,
+  ensureEvidenceDir,
+  detectElementType,
   updateStats,
   saveResults,
-  type AuditState 
+  type AuditState
 } from "./lib/evidence.js";
 import { TOOLS } from "./lib/tools.js";
 import { formatStateMessage, type AuditGoal, type AuditMode } from "./lib/prompts.js";
-import { buildThinkingSystemPrompt, buildThinkingPrompt, EXECUTOR_SYSTEM_PROMPT, detectStuckPattern, parseThinkingOutput, type ThinkingResult } from "./lib/thinkingPrompt.js";
+import { buildSystemPrompt, buildUserMessage, detectStuckPattern } from "./lib/thinkingPrompt.js";
 import { PreciseMemory } from "./lib/preciseMemory.js";
 import { createScreenRecorder } from "./lib/screenRecorder.js";
 import fs from "fs/promises";
@@ -31,7 +31,7 @@ const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const ALLEGATIONS = process.env.ALLEGATIONS || "";
 const SITE_CONTEXT = process.env.SITE_CONTEXT || "";  // Optional: "Women's fashion e-commerce site selling dresses and clothing"
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
-const MODEL_ID = process.env.MODEL_ID || "qwen-3-235b-a22b-instruct-2507";
+const MODEL_ID = process.env.MODEL_ID || "grok-4-1-fast-reasoning";
 
 // Types for LLM interaction
 interface ToolCall {
@@ -142,8 +142,9 @@ test.describe("Accessibility Audit", () => {
     await ensureEvidenceDir(evidencePath);
 
     // Initialize screen recorder (captures full screen with VoiceOver cursor + KeyShow)
-    const screenRecorder = createScreenRecorder(evidencePath);
-    await screenRecorder.start();
+    // TEMPORARILY DISABLED - uncomment when needed for evidence capture
+    // const screenRecorder = createScreenRecorder(evidencePath);
+    // await screenRecorder.start();
 
     console.log(`\n${"=".repeat(60)}`);
     console.log(`🚀 i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"}`);
@@ -162,8 +163,11 @@ test.describe("Accessibility Audit", () => {
     console.log(`📁 Evidence: ${evidencePath}`);
     console.log(`${"=".repeat(60)}\n`);
 
-    // Initialize Cerebras LLM client
-    const client = new Cerebras({ apiKey: process.env.CEREBRAS_API_KEY });
+    // Initialize xAI/Grok LLM client (OpenAI-compatible API)
+    const client = new OpenAI({
+      apiKey: process.env.XAI_API_KEY,
+      baseURL: "https://api.x.ai/v1",
+    });
 
     // Initialize audit state
     const auditState: AuditState = {
@@ -239,9 +243,9 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
 
     console.log("✅ Agent starting - will handle whatever comes first (cookie banner, main content, etc.)");
 
-    // Initialize conversation history for logging (no longer sent to LLM directly)
+    // Initialize conversation history for logging (system prompt will be set on first step)
     const messages: LLMMessage[] = [
-      { role: "system", content: `[Thinking/Executor architecture - see thinkingPrompt.ts]` },
+      { role: "system", content: "" },  // Will be populated with actual prompt on step 1
       { role: "user", content: `Target: ${AUDIT_URL} | Goal: ${AUDIT_GOAL} | Mode: ${AUDIT_MODE}` }
     ];
 
@@ -254,11 +258,14 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
     console.log(`\n🔄 Starting agent loop...\n`);
 
     for (let step = 1; step <= MAX_STEPS && !finished; step++) {
+      const stepStartTime = Date.now();
+
       console.log(`\n${"─".repeat(50)}`);
       console.log(`📍 STEP ${step}/${MAX_STEPS}`);
       console.log(`${"─".repeat(50)}`);
 
       // A. GET WHAT SCREEN READER SAYS
+      const voReadStart = Date.now();
       let allPhrases: string[] = [];
       let itemText = "";
       try {
@@ -308,8 +315,9 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         heard = `[No speech detected] Your last action executed but VoiceOver did not announce anything. This typically means: (1) the action succeeded silently (e.g., button activated, dialog dismissed), (2) nothing happened (wrong element type), or (3) you're on an element with no spoken label. If you just activated a button or pressed a key, the element may have been successfully dismissed - try navigating forward to discover your new location.`;
       }
 
+      const voReadTime = Date.now() - voReadStart;
       console.log(`👂 Heard: "${heard}"`);
-      
+
       // Debug: Show individual phrases if multiple
       if (allPhrases.length > 1) {
         console.log(`   📋 [DEBUG] ${allPhrases.length} phrases combined:`);
@@ -364,8 +372,8 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       );
       messages.push({ role: "user", content: userMessage });
 
-      // E. THINKING STEP - Full context, NO tools
-      console.log(`🧠 Thinking...`);
+      // E. SINGLE LLM CALL - Grok reasons internally then calls one tool
+      console.log(`🧠 Reasoning + deciding...`);
 
       // Detect stuck patterns from precise memory
       const rawStuckWarning = detectStuckPattern(preciseMemory.getAll());
@@ -382,8 +390,15 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       // Combine stuck warning with accumulated context
       const stuckWarning = [contextSummary, rawStuckWarning].filter(Boolean).join("\n\n") || null;
 
-      // Build thinking messages - FULL context, NO tools
-      const thinkingUserPrompt = buildThinkingPrompt(
+      // Build messages for single-step Grok call
+      const systemPrompt = buildSystemPrompt(AUDIT_MODE, AUDIT_GOAL, ALLEGATIONS, SITE_CONTEXT);
+
+      // Save actual system prompt to conversation log on first step
+      if (step === 1) {
+        messages[0].content = systemPrompt;
+      }
+
+      const userPrompt = buildUserMessage(
         heard,
         AUDIT_GOAL,
         AUDIT_MODE,
@@ -391,80 +406,57 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
         stuckWarning
       );
 
-      const thinkingSystemPrompt = buildThinkingSystemPrompt(AUDIT_MODE, AUDIT_GOAL, ALLEGATIONS, SITE_CONTEXT);
-      const thinkingMessages = [
-        { role: "system", content: thinkingSystemPrompt },
-        { role: "user", content: thinkingUserPrompt }
+      const llmMessages = [
+        { role: "system" as const, content: systemPrompt },
+        { role: "user" as const, content: userPrompt }
       ];
 
       // Log raw message object on first step
       if (step === 1) {
-        console.log("RAW THINKING MESSAGES:", JSON.stringify(thinkingMessages, null, 2));
+        console.log("RAW LLM MESSAGES:", JSON.stringify(llmMessages, null, 2));
       }
 
-      let thinkingResult: ThinkingResult | null = null;
-      let thinkingRaw = "";
-
-      // Thinking context logged to evidence file, not console (too large)
+      let thinkingRaw = "";  // Will capture reasoning if Grok returns it
+      let response: LLMMessage;
+      const llmStartTime = Date.now();
 
       try {
-        const thinkingCompletion: any = await client.chat.completions.create({
+        const completion = await client.chat.completions.create({
           model: MODEL_ID,
-          messages: thinkingMessages as any,
+          messages: llmMessages,
+          tools: TOOLS as any,
+          tool_choice: "auto",  // Let model decide when to call tools
           temperature: 0.7,
-          top_p: 0.95,
-          max_tokens: 800,
-          // NO tools - pure reasoning
         });
-        thinkingRaw = thinkingCompletion.choices[0].message.content || "";
 
-        // Log full thinking output
-        console.log(`   💭 Thinking:`);
-        console.log(thinkingRaw);
+        response = completion.choices[0].message as LLMMessage;
 
-        // Parse decision from thinking output
-        thinkingResult = parseThinkingOutput(thinkingRaw);
-        if (thinkingResult) {
-          console.log(`   🎯 Decision: ${thinkingResult.decision}`);
-        } else {
-          console.log(`   ⚠️ Could not parse decision from thinking output`);
+        // DEBUG: Log full response structure on first step to find reasoning field
+        if (step === 1) {
+          console.log("=== FULL API RESPONSE STRUCTURE ===");
+          console.log(JSON.stringify(completion.choices[0], null, 2));
+          console.log("=== END RESPONSE ===");
+        }
+
+        // Capture reasoning - try multiple possible field locations
+        thinkingRaw = response.content
+          || (response as any).reasoning_content
+          || (response as any).reasoning
+          || "";
+
+        // Log reasoning if present
+        if (thinkingRaw) {
+          console.log(`   💭 Reasoning:`);
+          console.log(thinkingRaw);
+        }
+
+        // Log the tool call decision
+        if (response.tool_calls && response.tool_calls.length > 0) {
+          const toolCall = response.tool_calls[0];
+          console.log(`   🎯 Tool: ${toolCall.function.name}(${toolCall.function.arguments})`);
         }
       } catch (error: any) {
-        console.error(`   ⚠️ Thinking error: ${error.message}`);
-        thinkingRaw = "Thinking step failed - will use fallback";
-      }
-
-      // F. EXECUTOR STEP - Minimal context, ALL tools, MUST use one
-      console.log(`🤖 Executing...`);
-
-      // Build executor messages - full thinking for context, clear decision for task
-      const decision = thinkingResult?.decision || "findNextHeading";
-      const executorMessages = [
-        { role: "system", content: EXECUTOR_SYSTEM_PROMPT },
-        { role: "user", content: `=== THINKING (context only - do NOT pick actions from here) ===
-
-${thinkingRaw}
-
-=== YOUR TASK (execute exactly this) ===
-Execute: ${decision}
-
-Call the appropriate tool for this action. For report_finding/finish_audit, use the thinking context above to fill in details like user_impact and summary.` }
-      ];
-
-      // Executor context is minimal, not logged (see EXECUTOR_SYSTEM_PROMPT)
-
-      let response: LLMMessage;
-      try {
-        const completion: any = await client.chat.completions.create({
-          model: MODEL_ID,
-          messages: executorMessages as any,
-          tools: TOOLS as any,
-          tool_choice: "required",  // MUST call a tool
-          temperature: 0.1,  // Very low - just execute, don't be creative
-        });
-        response = completion.choices[0].message as LLMMessage;
-      } catch (error: any) {
-        console.error(`   ❌ Executor error: ${error.message}`);
+        console.error(`   ❌ LLM error: ${error.message}`);
         // Fallback: construct a simple navigate(next) response
         response = {
           role: "assistant",
@@ -475,7 +467,22 @@ Call the appropriate tool for this action. For report_finding/finish_audit, use 
         };
       }
 
+      const llmTime = Date.now() - llmStartTime;
+
+      // If model reasoned but didn't call a tool, use fallback
+      if (!response.tool_calls || response.tool_calls.length === 0) {
+        console.log(`   ⚠️ No tool call - model only output text. Using fallback.`);
+        if (thinkingRaw) {
+          console.log(`   💭 Model said: ${thinkingRaw.slice(0, 200)}...`);
+        }
+        response.tool_calls = [{
+          id: "fallback-no-tool",
+          function: { name: "navigate", arguments: JSON.stringify({ command: "next" }) }
+        }];
+      }
+
       // G. EXECUTE TOOL CALLS
+      const actionStartTime = Date.now();
       let actionLog = "None";
 
       if (response.tool_calls && response.tool_calls.length > 0) {
@@ -646,6 +653,11 @@ Call the appropriate tool for this action. For report_finding/finish_audit, use 
       // J. UPDATE PREVIOUS ANNOUNCEMENT (use currentPhrases which is already filtered)
       auditState.previousAnnouncement = currentPhrases;
 
+      // K. LOG STEP TIMING
+      const actionTime = Date.now() - actionStartTime;
+      const totalStepTime = Date.now() - stepStartTime;
+      console.log(`   ⏱️ Timing: VO=${voReadTime}ms | LLM=${llmTime}ms | Action=${actionTime}ms | Total=${totalStepTime}ms`);
+
       // Small delay for stability
       await page.waitForTimeout(200);
     }
@@ -656,8 +668,9 @@ Call the appropriate tool for this action. For report_finding/finish_audit, use 
       console.log(`\n⏱️ ${finishSummary}`);
     }
 
-    // Stop screen recording
-    const screenRecordingPath = await screenRecorder.stop();
+    // Stop screen recording (TEMPORARILY DISABLED)
+    // const screenRecordingPath = await screenRecorder.stop();
+    const screenRecordingPath: string | null = null;
 
     // SAVE ALL RESULTS
     console.log(`\n${"=".repeat(60)}`);

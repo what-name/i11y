@@ -1,12 +1,12 @@
 /**
- * Thinking Prompt for Accessibility Agent
+ * System Prompt for Accessibility Agent
  *
- * This module builds thinking prompts that teach the model HOW to reason
+ * This module builds system prompts that teach the model HOW to reason
  * like an expert blind user, not WHAT specific actions to take.
  *
- * Architecture: THINKING LLM (brain) → EXECUTOR LLM (hands)
- * - Thinking: Full context, NO tools, outputs DECISION: [command]
- * - Executor: Minimal context, ALL tools, tool_choice: "required"
+ * Architecture: Single LLM call with built-in reasoning (Grok)
+ * - Model reasons through the problem using built-in thinking tokens
+ * - Then calls exactly one tool to execute the decided action
  */
 
 import type { AuditGoal, AuditMode, GoalConfig } from "./prompts.js";
@@ -30,62 +30,15 @@ export interface ThinkingResult {
 }
 
 // =============================================================================
-// THINKING SYSTEM PROMPT - Full brain, NO tools
+// SYSTEM PROMPT - Full reasoning with tool calling (Grok single-step)
 // =============================================================================
 
-const THINKING_ROLE = `
-## Your Role
-
-You are the THINKING step of an accessibility testing AI. You reason through
-what VoiceOver announced and decide what action to take next.
-
-You have NO tools - you only think and decide. Your decision will be executed
-by the executor step that follows.
-
-## Available Actions
-
-The executor can call these tools based on your decision:
-
-**navigate** - Move through the page:
-  Commands: next, previous, act, interact, stopInteracting
-  Commands: findNextHeading, findPreviousHeading, findNextLink, findPreviousLink
-  Commands: findNextButton, findPreviousButton, findNextControl, findPreviousControl
-  Commands: findNextTextField, findNextCheckbox, findNextRadioGroup
-  Commands: findNextTable, findNextList, findNextGraphic, findNextFrame
-  Commands: jumpToTop, jumpToBottom, refreshPage, goBack
-  Press keys: press key=Tab, press key=Escape, press key=Enter
-
-**type_text** - Type into current input field:
-  Provide: text="the text to type"
-
-**report_finding** - Report an accessibility issue:
-  Provide: type, severity, what_i_heard, user_impact, wcag_criterion (if known)
-
-**finish_audit** - Complete the audit:
-  Provide: summary, goal_achieved (true/false)
-
-## Output Format
-
-Think through your reasoning naturally, then end with your decision.
-Do NOT use markdown formatting (no ** or other markup).
-
-End your response with exactly:
-DECISION: [action]
-
-Examples:
-  DECISION: findNextHeading
-  DECISION: act
-  DECISION: press key=Tab
-  DECISION: type_text text="test@example.com"
-  DECISION: report_finding type=barrier severity=critical
-  DECISION: finish_audit goal_achieved=true
-`;
-
 /**
- * Build the SYSTEM prompt for the thinking LLM.
- * Includes full HARNESS_BASE + navigation principles + goal section + role definition.
+ * Build the SYSTEM prompt for the single-step Grok agent.
+ * Includes full HARNESS_BASE + navigation principles + goal section.
+ * Grok handles reasoning internally with thinking tokens.
  */
-export function buildThinkingSystemPrompt(
+export function buildSystemPrompt(
   mode: AuditMode,
   goal: AuditGoal,
   allegations?: string,
@@ -98,8 +51,9 @@ export function buildThinkingSystemPrompt(
   // Build goal-specific section
   const goalSection = buildGoalSection(goal, mode, allegations, siteDescription);
 
-  // Compose: HARNESS_BASE + SITE_KNOWLEDGE + navigation + goal + role
-  return HARNESS_BASE + SITE_KNOWLEDGE + navigationKnowledge + goalSection + THINKING_ROLE;
+  // Compose: HARNESS_BASE + SITE_KNOWLEDGE + navigation + goal
+  // Note: No THINKING_ROLE needed - Grok reasons internally before calling tools
+  return HARNESS_BASE + SITE_KNOWLEDGE + navigationKnowledge + goalSection;
 }
 
 // =============================================================================
@@ -130,33 +84,27 @@ function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string
 
 function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, allegations?: string): string {
   const allegationSection = allegations ? `
-## Your Mission: Disprove This Allegation
+## The Allegation
 
 The plaintiff claims: "${allegations}"
 
-YOUR TASK: Prove them wrong by completing your goal (${goal}).
-
-IMPORTANT: If the allegation mentions specific items, features, or pages,
-prioritize finding and interacting with THOSE SPECIFIC things.
-When you see navigation elements related to what's alleged, choose them.
-
-SUCCESS = Complete the task using the specific items mentioned in the allegation.
+Your task is to demonstrate they're wrong by completing ${goal} successfully.
+If the allegation mentions specific items or features, prioritize finding and
+using those specific things. Your successful navigation becomes legal evidence.
 ` : "";
 
   return `
 ${allegationSection}
-## Your Goal: ${goal.toUpperCase()} (Defense Mode)
+## Your Goal: ${goal} (Defense Mode)
 
 ${config.description}
 
-**Important**: You are proving this site IS accessible. Your successful navigation is LEGAL EVIDENCE.
+Your successful navigation demonstrates accessibility. Document your path.
 
-**SUCCESS**: Complete the task. Document your navigation path as evidence of accessibility.
+Only declare the site inaccessible if you've tried semantic navigation, Tab,
+and linear traversal, and none could make progress. Explain what you tried.
 
-**ONLY declare inaccessible if**: You have tried semantic commands, Tab navigation, AND next traversal,
-and none could make progress. Explain what you tried.
-
-When done: Call finish_audit with goal_achieved: true/false and detailed summary.`;
+When done, call finish_audit with goal_achieved true or false and a summary.`;
 }
 
 function buildCheckoutGoalSection(config: GoalConfig): string {
@@ -258,30 +206,10 @@ When done (goal achieved OR blocked), call finish_audit with summary.`;
 }
 
 // =============================================================================
-// EXECUTOR SYSTEM PROMPT - Minimal brain, ALL tools
+// User Message Builder - State context for each step
 // =============================================================================
 
-export const EXECUTOR_SYSTEM_PROMPT = `You are the EXECUTOR step of an accessibility testing AI.
-
-You will receive:
-1. THINKING section - background context (do NOT pick actions from here)
-2. YOUR TASK section - the exact action to execute
-
-CRITICAL: Only execute what's in "YOUR TASK". The thinking section mentions many possible actions - ignore those. Only the final task matters.
-
-TOOL MAPPING:
-- Navigation commands (next, findNextHeading, act, press key=Tab, etc.) → navigate tool
-- type_text text="..." → type_text tool
-- report_finding → report_finding tool (use thinking context for user_impact, what_i_heard)
-- finish_audit → finish_audit tool (use thinking context for summary)
-
-You MUST call exactly one tool matching the task.`;
-
-// =============================================================================
-// Main Thinking Prompt Builder (USER message)
-// =============================================================================
-
-export function buildThinkingPrompt(
+export function buildUserMessage(
   heard: string,
   goal: AuditGoal,
   mode: AuditMode,
@@ -325,11 +253,11 @@ Think through this step by step:
 
    Consider: What would get me closer to my goal from here?
 
-Think through these questions naturally, then state your decision.
-End with: DECISION: [command]
-
-Examples: DECISION: findNextHeading, DECISION: act, DECISION: press key=Tab`;
+After reasoning through these questions, call exactly ONE tool to execute your decision.`;
 }
+
+// Keep alias for backwards compatibility during transition
+export const buildThinkingPrompt = buildUserMessage;
 
 // =============================================================================
 // Goal Statement - Clear and Directional
@@ -345,9 +273,13 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
     test_commands: "Systematically test each VoiceOver command",
   };
 
-  // Defense mode: add defense framing to the actual goal
+  // Defense mode: emphasize the SPECIFIC product from allegation
+  if (mode === "defense" && goal === "checkout") {
+    return `Prove accessibility: Find the specific product mentioned in the allegation (see system prompt), add it to cart, proceed to checkout.`;
+  }
+
   if (mode === "defense") {
-    return `PROVE THIS SITE IS ACCESSIBLE: ${goals[goal]}`;
+    return `Prove this site is accessible: ${goals[goal]}`;
   }
 
   return goals[goal];
@@ -392,7 +324,11 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
    - The "Add to Cart" is probably BETWEEN where you were and where you landed
    - Don't keep going forward - backtrack to the product area
 
-   SUCCESS = Find the SPECIFIC alleged product, add it to cart, call finish_audit.`;
+   **"[N] items" means nested content - use interact to explore**
+   When VoiceOver says "[N] items", there are child elements inside this container.
+   Semantic navigation skips over children. Use \`interact\` to enter, then \`next\` to explore.
+
+   SUCCESS = Find the alleged product, add it to cart, call finish_audit.`;
   }
 
   // Get base context for the goal
@@ -516,14 +452,15 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
 }
 
 // =============================================================================
-// Parse Decision from Natural Language
+// Legacy Parse Function (kept for backwards compatibility, but not used with Grok)
 // =============================================================================
 
-export function parseThinkingOutput(output: string): ThinkingResult | null {
-  // Strip any markdown formatting first (fixes the \w regex bug with **bold**)
-  const cleanOutput = output.replace(/\*\*/g, '').replace(/\*/g, '');
+// Note: With Grok's built-in reasoning + tool calling, we no longer need to parse
+// "DECISION:" text output. Grok calls tools directly. This function is kept
+// in case we need to fall back to the old Cerebras/Qwen architecture.
 
-  // PRIMARY: Look for "DECISION: [action]" pattern (new format)
+export function parseThinkingOutput(output: string): ThinkingResult | null {
+  const cleanOutput = output.replace(/\*\*/g, '').replace(/\*/g, '');
   const decisionMatch = cleanOutput.match(/DECISION:\s*(.+?)(?:\n|$)/i);
   if (decisionMatch) {
     return {
@@ -532,63 +469,5 @@ export function parseThinkingOutput(output: string): ThinkingResult | null {
       raw: output,
     };
   }
-
-  // FALLBACK: Look for "I will use: [command]" pattern (old format)
-  const willUseMatch = cleanOutput.match(/I will use:?\s*(\w+)/i);
-  if (willUseMatch) {
-    return {
-      decision: willUseMatch[1],
-      rationale: output,
-      raw: output,
-    };
-  }
-
-  // FALLBACK: Try other patterns
-  const patterns = [
-    /next action:\s*(\w+)/i,
-    /I should use:\s*(\w+)/i,
-    /use\s+(\w+)\s+command/i,
-  ];
-
-  for (const pattern of patterns) {
-    const match = cleanOutput.match(pattern);
-    if (match) {
-      return {
-        decision: match[1],
-        rationale: output,
-        raw: output,
-      };
-    }
-  }
-
-  // LAST RESORT: Find any command name in the last few lines
-  const commands = [
-    "findNextHeading", "findNextLink", "findNextButton", "findNextControl",
-    "findNextTextField", "findPreviousHeading", "findPreviousLink",
-    "findPreviousButton", "findPreviousControl",
-    "next", "previous", "act", "interact", "stopInteracting",
-    "jumpToTop", "jumpToBottom", "refreshPage", "goBack",
-    "report_finding", "finish_audit", "type_text"
-  ];
-
-  const lastLines = cleanOutput.split("\n").slice(-5).join(" ").toLowerCase();
-  for (const cmd of commands) {
-    if (lastLines.includes(cmd.toLowerCase())) {
-      return {
-        decision: cmd,
-        rationale: output,
-        raw: output,
-      };
-    }
-  }
-
   return null;
-}
-
-// =============================================================================
-// Condensed Summary for History
-// =============================================================================
-
-export function condensateThinking(result: ThinkingResult): string {
-  return result.rationale;
 }
