@@ -110,55 +110,55 @@ ${config.description}
 
 ## E-Commerce Mental Model
 
-**YOUR MINDSET**: You're an expert blind shopper testing if checkout WORKS. Speed matters.
-- Pick the FIRST product you encounter - don't browse or compare
+**Your mindset**: You're an expert blind shopper testing if checkout works. Speed matters.
+- Pick the first product you encounter - don't browse or compare
 - Use test data for forms (test@example.com, 555-1234, Test User, 12345)
 - Goal: Reach "Order Confirmed" or similar success message
 
-**HOW TO RECOGNIZE ACTUAL PRODUCTS** (critical!):
+**How to recognize actual products** (this is critical):
 
 Products are announced with:
-- A NAME that sounds like clothing/item: "Silk Blouse", "Wool Coat", "Leather Bag"
-- Often followed by PRICE: "$299", "USD 150", "EUR 89"
-- Sometimes with SIZE or COLOR options nearby
+- A name that sounds like clothing/item: "Silk Blouse", "Wool Coat", "Leather Bag"
+- Often followed by price: "$299", "USD 150", "EUR 89"
+- Sometimes with size or color options nearby
 
-Products are NOT:
+Products are not:
 - "VIEW DETAILS" alone (this is a generic link, could be anything)
 - "Terms of Service", "Privacy Policy", "Returns" - these are footer/policy links
 - "Sign Up", "Subscribe", "Newsletter" - these are marketing
 - Headings about "Shipping", "Returns", "Holiday Sale" - these are info, not products
 
-**PRODUCT NAVIGATION STRATEGY**:
+**Product navigation strategy**:
 1. Use \`findNextLink\` repeatedly to scan link text
-2. Listen for NAMES (not generic actions like "View" or "Shop")
+2. Listen for names (not generic actions like "View" or "Shop")
 3. When you hear something that sounds like an item name WITH a price, that's a product
 4. If you hear "Shop [Category]" or "View All [Category]", click it to reach product listings
 
-**COMMON E-COMMERCE PATTERNS**:
+**Common e-commerce patterns**:
 
-WHERE THINGS TYPICALLY LIVE:
+Where things typically live:
 - **Cart/Basket**: Usually in header (top right), announced as "Cart (N items)" or "Shopping bag"
 - **Product Listings**: After navigation, as links with item names
 - **Prices**: Listen for "$", "EUR", "price"
-- **Add to Cart**: On product detail page - BUT often a LINK not a button!
+- **Add to Cart**: On product detail page - but often a link, not a button
 - **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout"
 
-**Note: "Buy" is usually a LINK, not a button!**
+**Note: "Buy" is usually a link, not a button.**
 Most e-commerce sites implement "Buy", "Add to Cart", "Shop Now" as styled <a> links.
 - If findNextButton doesn't find purchase options, use findNextLink
 - Listen for links containing: "Buy", "Add to", "Shop", "Order", "Get"
-- Don't assume purchase CTAs are buttons - try BOTH link and button navigation
+- Don't assume purchase CTAs are buttons - try both link and button navigation
 
-**NAVIGATION PRIORITY FOR SHOPPING:**
-1. FIRST: findNextLink - finds "Buy", "Shop", "Add to Cart" (most CTAs are links)
-2. SECOND: findNextHeading - finds product sections
-3. LAST: findNextButton - only finds page actions (menus, modals, carousels)
+**Navigation priority for shopping:**
+1. First: findNextLink - finds "Buy", "Shop", "Add to Cart" (most CTAs are links)
+2. Second: findNextHeading - finds product sections
+3. Last: findNextButton - only finds page actions (menus, modals, carousels)
 
 If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
-you're in a carousel - STOP using findNextButton and switch to findNextLink.
+you're in a carousel - stop using findNextButton and switch to findNextLink.
 
-**EXPANDED MENUS - EXPLORE BEFORE MOVING ON:**
-When you expand a category menu, the subcategories and products are INSIDE it.
+**Expanded menus - explore before moving on:**
+When you expand a category menu, the subcategories and products are inside it.
 - After expanding, use \`next\` to walk through the menu contents step by step
 - Semantic jumps (findNextLink) can leap past menu contents to the next section
 - If you suddenly hear a different category, you've left the menu - go back with \`previous\`
@@ -285,9 +285,9 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
   // Defense mode + checkout: focus on SPECIFIC product from allegation
   if (mode === "defense" && goal === "checkout") {
-    return `For checkout (DEFENSE MODE), find and purchase the SPECIFIC product from the allegation.
+    return `For checkout (defense mode), find and purchase the specific product from the allegation.
 
-   **FINDING THE PRODUCT** - you have options:
+   **Finding the product** - you have options:
 
    Search is often the fastest path if the site has a search function.
    Look for "Search" links or buttons in the navigation area. After activating
@@ -301,19 +301,19 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
    Store, Mac, iPad, iPhone menu buttons multiple times, try a different
    approach like findNextLink or Tab.
 
-   **TEXT FIELD WARNING**: If you land on a text field inside a "web dialog",
+   **Text field warning**: If you land on a text field inside a "web dialog",
    it's likely an email popup, not search. Press Escape first.
 
-   **PURCHASE CTAs**: "Add to Cart", "Buy", "Add to Bag" are usually LINKS, not buttons.
+   **Purchase CTAs**: "Add to Cart", "Buy", "Add to Bag" are usually links, not buttons.
    Use findNextLink for shopping actions, findNextButton for page controls.
 
-   **AFTER PAGE TRANSITIONS**: When you hear "[Title] web content", the page loaded.
+   **After page transitions**: When you hear "[Title] web content", the page loaded.
    Use findNextHeading 2-3 times to enter main content before looking for product actions.
 
-   **BACKTRACKING - DON'T LOSE YOUR POSITION**:
+   **Backtracking - don't lose your position**:
    If you're on a product page (heard product name, config options, price) and then
-   findNextLink/Button lands you on something UNRELATED (promo, different product, footer):
-   - You overshot! Use findPreviousLink or findPreviousButton to go BACK
+   findNextLink/Button lands you on something unrelated (promo, different product, footer):
+   - You overshot. Use findPreviousLink or findPreviousButton to go back
    - The "Add to Cart" is probably BETWEEN where you were and where you landed
    - Don't keep going forward - backtrack to the product area
 
@@ -377,7 +377,7 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
   if (mode === "defense") {
     return `${baseContext}
 
-   **DEFENSE MODE**: Every successful action is legal evidence. Document what worked.
+   **Defense mode**: Every successful action is legal evidence. Document what worked.
    If stuck, try multiple methods (semantic, Tab, next) before declaring failure.`;
   }
 
@@ -418,12 +418,12 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   const differentActions = new Set(last3.map(m => m.action)).size >= 2;
 
   if (allSameAnnouncement && differentActions) {
-    return `STUCK PATTERN: Same announcement after ${last3.length} different actions. This element is a dead end - it won't respond to navigation commands. ESCAPE NOW: Use goBack to return to previous page, OR jumpToTop to reset, OR refreshPage as nuclear option. Don't keep trying commands on this element.`;
+    return `Stuck pattern: Same announcement after ${last3.length} different actions. This element is a dead end - it won't respond to navigation commands. To escape: use goBack to return to previous page, or jumpToTop to reset, or refreshPage as a last resort. Don't keep trying commands on this element.`;
   }
 
   // Check for same announcement repeating with SAME action (loop)
   if (allSameAnnouncement && !differentActions) {
-    return `LOOP DETECTED: Repeating the same action and getting the same result. The command "${last3[0].action}" won't produce different results. Try a DIFFERENT command entirely: if using findNext*, try Tab. If using Tab, try next. If nothing works, use goBack or jumpToTop.`;
+    return `Loop detected: Repeating the same action and getting the same result. The command "${last3[0].action}" won't produce different results. Try a different command entirely: if using findNext*, try Tab. If using Tab, try next. If nothing works, use goBack or jumpToTop.`;
   }
 
   // Check for repeated "not found"
@@ -432,7 +432,7 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   ).length;
 
   if (notFoundCount >= 2) {
-    return `Multiple "not found" responses - semantic navigation is failing. This area has no headings/links/buttons OR they're not properly coded. SWITCH STRATEGY: Use Tab to find focusable elements, or use next to walk linearly. If still stuck, jumpToTop to find main content.`;
+    return `Multiple "not found" responses - semantic navigation is failing. This area has no headings/links/buttons or they're not properly coded. Switch strategy: use Tab to find focusable elements, or use next to walk linearly. If still stuck, jumpToTop to find main content.`;
   }
 
   // Check for no changes
