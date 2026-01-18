@@ -23,11 +23,6 @@ export interface MemoryEntry {
   changed: boolean; // Did announcement change from previous?
 }
 
-export interface ThinkingResult {
-  decision: string;
-  rationale: string;
-  raw: string;
-}
 
 // =============================================================================
 // SYSTEM PROMPT - Full reasoning with tool calling (Grok single-step)
@@ -256,8 +251,6 @@ Think through this step by step:
 After reasoning through these questions, call exactly ONE tool to execute your decision.`;
 }
 
-// Keep alias for backwards compatibility during transition
-export const buildThinkingPrompt = buildUserMessage;
 
 // =============================================================================
 // Goal Statement - Clear and Directional
@@ -451,23 +444,3 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   return null;
 }
 
-// =============================================================================
-// Legacy Parse Function (kept for backwards compatibility, but not used with Grok)
-// =============================================================================
-
-// Note: With Grok's built-in reasoning + tool calling, we no longer need to parse
-// "DECISION:" text output. Grok calls tools directly. This function is kept
-// in case we need to fall back to the old Cerebras/Qwen architecture.
-
-export function parseThinkingOutput(output: string): ThinkingResult | null {
-  const cleanOutput = output.replace(/\*\*/g, '').replace(/\*/g, '');
-  const decisionMatch = cleanOutput.match(/DECISION:\s*(.+?)(?:\n|$)/i);
-  if (decisionMatch) {
-    return {
-      decision: decisionMatch[1].trim(),
-      rationale: output,
-      raw: output,
-    };
-  }
-  return null;
-}
