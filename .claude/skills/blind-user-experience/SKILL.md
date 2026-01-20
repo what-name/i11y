@@ -7,6 +7,19 @@ description: "Deep knowledge of how blind screen reader users actually experienc
 
 This skill provides deep understanding of how blind screen reader users navigate, perceive, and experience websites. It is NOT a technical WCAG checklist—it is the **lived experience knowledge** that informs why accessibility matters and how blind users actually think.
 
+## Files in This Skill
+
+| File | What It Contains | When to Use |
+|------|-----------------|-------------|
+| **SKILL.md** (this file) | Mental models, navigation strategies, AI agent prompt engineering | Writing/reviewing prompts, analyzing agent behavior, understanding navigation approaches |
+| **screen-reader-commands.md** | Command reference for VoiceOver, NVDA, and JAWS | Looking up specific keyboard commands, understanding what commands exist |
+| **common-issues-catalog.md** | 18 common accessibility issues with user impact and fixes | Audit mode - identifying and reporting accessibility issues |
+| **wcag-user-impact.md** | WCAG 2.1 AA checklist focused on WHY each criterion matters | Understanding WCAG from user perspective, compliance work |
+| **testing-procedures.md** | Step-by-step manual testing procedures | Understanding how blind users test sites, teaching agent testing patterns |
+
+**For i11y agent work (VoiceOver, defense mode)**: Focus on SKILL.md and testing-procedures.md.
+The other files are useful for audit mode and future NVDA/JAWS support.
+
 ## Core Philosophy
 
 > "Blind users don't see layouts. They experience **sequential information architecture**."
@@ -62,22 +75,27 @@ Blind users orient themselves through:
 
 ## Navigation Patterns: How Blind Users Actually Move
 
-### Primary Navigation Methods (WebAIM Survey 2024)
+### Navigation Methods (Fastest to Slowest)
 
-| Method | Usage | When They Use It |
-|--------|-------|------------------|
-| **Heading navigation (H key)** | 71.6% for long pages | Default scanning method |
-| **Find in page (Ctrl+F)** | 72% for finding specific content | When structure fails |
-| **Tab key** | 84% for forms | Interactive element focus |
-| **Landmarks** | 31.8% (rising) | Quick orientation jumps |
-| **Links list** | Common | Finding specific navigation targets |
+| Method | When to Use | Agent Implication |
+|--------|-------------|-------------------|
+| **Heading navigation (H key)** | Default scanning method for any page | Try this FIRST on new pages |
+| **Landmarks (D key)** | Quick jumps to main, nav, footer | Use for orientation |
+| **Find in page (Ctrl+F)** | When structure fails to find target | Fallback when headings don't work |
+| **Links list / Rotor** | Finding specific navigation targets | Shows accessible names without context |
+| **Tab key** | Forms and interactive elements | Use for form fields, buttons |
+| **Arrow keys (linear)** | Reading content, last resort navigation | Slowest but most thorough |
 
-### Expert vs Beginner Patterns
+### Expert Navigation Behavior
 
-**Experts (90.7%)** always/often use heading navigation
-**Beginners (55.4%)** often don't know these shortcuts exist
+Expert blind users use efficient navigation - they don't tab through everything.
+They scan headings first, then switch strategies if that fails.
 
-**Agent Design Implication**: Your agent should behave like an expert user — use efficient navigation, not tab-through-everything.
+**Agent Design Implication**: The agent should behave like an expert user:
+1. Try heading navigation first
+2. If that fails, try landmarks or search
+3. Tab only for forms or when semantic nav fails
+4. Linear arrow navigation as last resort
 
 ### The Navigation Hierarchy
 
@@ -197,7 +215,7 @@ Type number: Filter by heading level
 - Most similar to NVDA (virtual buffer model)
 - Uses "Forms mode" instead of "Focus mode"
 - More verbose by default
-- Enterprise users (40.5% market share, but declining)
+- Common in enterprise environments
 
 ---
 
@@ -653,6 +671,284 @@ If decorative, add alt="" or role="presentation".
 
 ---
 
+## AI Agent Prompt Engineering for Screen Reader Navigation
+
+This section provides guidance for writing prompts for AI agents that simulate blind users
+with screen readers. The goal is to create agents that navigate like expert blind users,
+not like automated testing scripts.
+
+### Core Principle: Teach Understanding, Not Procedures
+
+**BAD** (procedure-based prompt):
+```
+If you hear "edit text" with no label in a dialog, press Escape.
+If you hear "Subscribe" or "Newsletter", press Escape.
+If focus jumps to an email field unexpectedly, press Escape.
+```
+
+**GOOD** (understanding-based prompt):
+```
+Marketing popups are designed to capture attention before you reach main content.
+They appear early in the page load, often in dialogs or overlays.
+Common signs: email fields, "Subscribe", "Newsletter", "Get 10% off", "Join".
+These are not your goal - dismiss with Escape and continue to main content.
+
+Search is also an input field, but it lives in the header/navigation area,
+not in popups. Context tells you which is which: popup context = marketing,
+header context = site functionality.
+```
+
+The procedure-based version only handles specific cases. The understanding-based version
+teaches the agent to recognize and handle ANY marketing popup, even novel ones.
+
+### The BlUMM Pattern in Agent Design
+
+The Blind User Mental Model (BlUMM) research identifies this cognitive loop:
+
+```
+1. SET GOAL → "I want to find Add to Cart"
+2. APPLY EXISTING MENTAL MODEL → "E-commerce sites have cart buttons on product pages"
+3. EXPLORE → Use heading navigation to scan for product content
+4. PREDICT → "The next heading might be product configuration"
+5. EXECUTE → Press H for next heading
+6. PERCEIVE FEEDBACK → Screen reader announces "Heading level 2: You might also like"
+7. INTERPRET → "That's promotional content, I'm past the product info"
+8. CHANGE STRATEGY → "Let me backtrack and try findNextButton instead"
+9. UPDATE MENTAL MODEL → "This site has Add to Cart as a button, not a link"
+```
+
+Agent prompts should support this loop:
+- **Goal context**: Always remind the agent of its task
+- **Mental models**: Teach how e-commerce, search, forms typically work
+- **Strategy switching**: Guide when to change navigation approach
+- **History awareness**: Let agent see recent announcements to recognize patterns
+
+### Handling "[N] items" Container Announcements
+
+When VoiceOver announces "[N] items", it means a container has children:
+
+```
+VoiceOver says: "MacBook Pro configuration, 5 items"
+                               ↑ Container    ↑ Has children
+```
+
+**Key insight**: Semantic navigation (findNextHeading, findNextLink) moves between
+SIBLINGS at the current level. It skips over children inside containers.
+
+**DOM Mode vs Group Mode** (see voiceover-macos-behavior skill for details):
+- **DOM mode** (default): You can navigate list items with VO+arrows WITHOUT
+  needing to interact first
+- **Group mode**: You MUST interact to enter lists and access children
+
+Since most users/agents are in DOM mode, try VO+arrows first. If that moves to
+the next group instead of entering, you're in Group mode and need interact.
+
+**Prompt guidance**:
+```
+When you hear "[N] items", the element has nested children inside.
+
+First try: VO+arrows (next/previous) - in DOM mode, this navigates items directly.
+
+If that skips over the container (Group mode): use `interact` to enter,
+then `next` to walk through the children one by one.
+
+But first ask: "Do I need what's inside?" If you're looking for a purchase
+button and this is a configuration section, the button might be AFTER this
+container, not inside it. Try findNextButton first before drilling in.
+
+If you use `interact` + `next` and get silence or static text after 2-3 tries,
+the children may not be accessible elements. Exit with `stopInteracting` and
+continue with semantic navigation.
+```
+
+### Strategy Switching Recognition
+
+Agent should recognize when to switch strategies:
+
+**Same element type cycling**:
+```
+If you hear the same element names repeating in your history:
+"Apple Watch link" → "iPad link" → "iPhone link" → "Apple Watch link" (cycling)
+
+You're going in circles. Switch to a different navigation method:
+- From findNextLink → try findNextHeading
+- From findNextHeading → try Tab
+- From Tab → try findNextButton
+```
+
+**Context change indicating overshoot**:
+```
+You were hearing product info, now you're hearing:
+- "Terms and Conditions"
+- "Privacy Policy"
+- "Related products"
+- "You might also like"
+
+You've overshot your target. Use findPreviousHeading to backtrack.
+```
+
+**Silence or repetition indicating stuck state**:
+```
+Same announcement 2+ times with different commands? You're stuck.
+Escalating recovery:
+1. Try findNextHeading (might break out of current section)
+2. Try jumpToTop if INSIDE web content (resets to page start)
+3. Try Escape (might dismiss hidden dialog)
+4. Try Tab (might find interactive element)
+5. Try refreshPage (nuclear option, loses state)
+```
+
+### Information Wayfinding Principles
+
+Research on blind user navigation identifies these wayfinding strategies:
+
+1. **Heading scanning**: Most common strategy
+   - Teaches page structure quickly
+   - Agent should try this first on new pages
+
+2. **Search-based navigation**: When structure fails
+   - Find in page (Ctrl+F) or site search
+   - Agent should use when heading scan doesn't find target
+
+3. **Landmark jumping**: For known page regions
+   - Jump to main, nav, footer
+   - Agent can use for quick orientation
+
+4. **Linear exploration**: Last resort
+   - Arrow keys through content
+   - Slow but thorough
+
+**Prompt implication**: Build strategy hierarchy into agent behavior.
+Don't let agent get stuck on one approach.
+
+### Prompt Tone Guidelines
+
+Based on testing, certain prompt patterns work better:
+
+**Avoid**:
+- ALL CAPS emphasis throughout (creates noise)
+- Exclamation marks (urgency doesn't help reasoning)
+- Site-specific rules ("on Apple.com, do X")
+- Negative framing ("DON'T do X" - better to say what TO do)
+
+**Prefer**:
+- Calm, clear explanation of concepts
+- First-principles reasoning ("X happens because Y, so Z helps")
+- General patterns that apply across sites
+- Understanding-based guidance over procedural rules
+
+**Example transformation**:
+```
+BEFORE: "You MUST use interact! NEVER skip config options!"
+AFTER: "When you hear '[N] items', there are children inside this container.
+        If you need to select an option, use interact to enter and explore."
+```
+
+### E-Commerce Mental Model
+
+Since defense mode focuses on checkout, teach the e-commerce mental model:
+
+```
+E-commerce sites typically have:
+
+HEADER AREA:
+- Logo (often first heading or link)
+- Search (text field in navigation area)
+- Cart icon (link or button with item count)
+- Account/Login
+
+PRODUCT PAGE STRUCTURE:
+- Product title (usually h1)
+- Price (often near title, may include currency symbol)
+- Product description
+- Configuration options (if applicable)
+- Add to Cart / Add to Bag (link OR button - varies by site)
+- Related products (promotional section, AFTER main product)
+
+CHECKOUT FLOW:
+1. Product page → Add to Cart
+2. Cart page → Review items → Checkout
+3. Shipping info → Payment → Confirmation
+
+Where things typically live:
+- Price: Listen for "$", "EUR", or "price" near product title
+- Add to Cart: On product detail page, after configuration (if any)
+- Checkout: In cart page, button saying "Checkout" or "Proceed"
+```
+
+### Testing Agent Prompts
+
+When evaluating prompt effectiveness, check:
+
+1. **Does it work on multiple sites?** Site-specific fixes are red flags
+2. **Does it teach WHY?** Procedures without reasoning break on edge cases
+3. **Does it support strategy switching?** Single-strategy prompts get stuck
+4. **Does it maintain goal focus?** Agent should remember its task
+5. **Does it handle silence?** Silence after action is common, needs guidance
+
+### i11y Agent Limitations vs Full VoiceOver
+
+The i11y agent has some limitations compared to a human VoiceOver user:
+
+**No Rotor access**: The Rotor (VO+U) provides a list view of all elements of a type
+(all headings, all links, etc.). The agent navigates sequentially instead using
+findNextHeading, findNextLink, etc. This means:
+- Agent can't see all headings at once to choose the best one
+- Agent must navigate linearly and may overshoot targets
+- Rotor would help identify duplicate link text issues (multiple "Read more" links)
+
+**DOM mode assumed**: VoiceOver defaults to DOM mode. The agent's prompts should
+assume DOM mode behavior. If testing reveals unexpected container behavior, check
+if VoiceOver is in Group mode instead.
+
+---
+
+## Cognitive Load Considerations
+
+Research on blind user cognition reveals important factors for agent design:
+
+### Sequential vs Parallel Processing
+
+Sighted users process a page in PARALLEL - they see the whole layout at once and
+scan visually for patterns. Blind users process SEQUENTIALLY - they hear one element
+at a time and must mentally construct the page structure.
+
+**Agent implication**: Don't expect the agent to "know" page structure instantly.
+It must explore to build understanding, just like a real blind user.
+
+### Working Memory Burden
+
+Because information arrives linearly through audio, blind users (and agents) must
+hold relevant context in working memory while navigating:
+- "I heard the product title 5 elements ago"
+- "I'm in the footer now, so main content is behind me"
+- "This feels like a carousel based on the buttons I heard"
+
+**Agent implication**: Provide history/memory in prompts so the agent can reference
+what it heard recently. Don't expect it to remember 50 steps back.
+
+### Orientation Time
+
+Research shows blind users need **5-10 minutes to orient** on an unfamiliar but
+accessible website. They're building a mental model through exploration.
+
+**Agent implication**:
+- First 10-20 steps on a new site may seem "inefficient" - that's normal exploration
+- Familiar site patterns (e-commerce, search, forms) speed orientation
+- Teach common patterns so agent can apply prior knowledge
+
+### Relevance Filtering
+
+Blind users can't visually skip over irrelevant content. They must listen to or
+navigate past every element to find what matters.
+
+**Agent implication**: Teach the agent to recognize "noise" patterns:
+- Footer content (Terms, Privacy, Copyright) = you've gone too far
+- "Related products", "You might also like" = promotional, not target
+- Marketing popup keywords (Subscribe, Newsletter, Discount) = dismiss and move on
+
+---
+
 ## Supporting Documentation
 
 For detailed technical references, see:
@@ -668,16 +964,36 @@ For detailed technical references, see:
 
 This skill synthesizes research from:
 
-- [WebAIM Screen Reader User Survey #10 (2024)](https://webaim.org/projects/screenreadersurvey10/)
+### Surveys & Statistics
+- [WebAIM Screen Reader User Survey #10 (2024)](https://webaim.org/projects/screenreadersurvey10/) - 71.6% use headings, 31.8% use landmarks
 - [Key Findings from WebAIM 2024 Survey](https://medium.com/design-domination/key-findings-from-the-webaim-2024-screen-reader-user-survey-bb15864d3bc8)
-- [Understanding Screen Reader Interaction Modes - Léonie Watson](https://tink.uk/understanding-screen-reader-interaction-modes/)
-- [Marco's Accessibility Blog](https://www.marcozehe.de/)
-- [Accessibility Developer Guide - Browse and Focus Modes](https://www.accessibility-developer-guide.com/knowledge/screen-readers/desktop/browse-focus-modes/)
-- [W3C Understanding WCAG 2.1](https://www.w3.org/WAI/WCAG21/Understanding/)
-- [Blind User Mental Model (BlUMM) Research](https://link.springer.com/article/10.1007/s10209-023-01035-5)
-- [W3C Inaccessibility of CAPTCHA](https://www.w3.org/TR/turingtest/)
+
+### Cognitive Models & Navigation Research
+- [Information Wayfinding of Screen Reader Users: Five Personas](https://pmc.ncbi.nlm.nih.gov/articles/PMC11872227/) - Different user strategies, troubleshooting approaches
+- [The Cognitive Model of Blind for GUIs](https://netz-barrierefrei.de/en/cognitive-model.html) - Sequential processing, mental mapping, working memory
+- [Blind User Mental Model (BlUMM) Research](https://link.springer.com/article/10.1007/s10209-023-01035-5) - Cognitive loop for task completion
+- [How Blind Users' Mental Models Affect Their Perceived Usability](https://rauterberg.employee.id.tue.nl/conferences/INTERACT2003/INTERACT2003-p631.pdf)
+- [Navigating, Discovering and Exploring the Web: Strategies Used by People with Print Disabilities](https://inria.hal.science/hal-01497470v1/document)
+
+### Screen Reader Technical Documentation
 - [Apple VoiceOver User Guide](https://support.apple.com/guide/voiceover/)
+- [Navigate webpages by DOM or group mode](https://support.apple.com/guide/voiceover/by-dom-or-group-mode-vo2711/mac) - Critical mode difference
+- [Understanding Screen Reader Interaction Modes - Léonie Watson](https://tink.uk/understanding-screen-reader-interaction-modes/)
 - [NVDA User Guide](https://www.nvaccess.org/files/nvda/documentation/userGuide.html)
+- [Accessibility Developer Guide - Browse and Focus Modes](https://www.accessibility-developer-guide.com/knowledge/screen-readers/desktop/browse-focus-modes/)
+
+### WCAG & Best Practices
+- [W3C Understanding WCAG 2.1](https://www.w3.org/WAI/WCAG21/Understanding/)
+- [W3C Inaccessibility of CAPTCHA](https://www.w3.org/TR/turingtest/)
 - [W3C Technique ARIA7: Using aria-labelledby for link purpose](https://www.w3.org/WAI/WCAG21/Techniques/aria/ARIA7)
 - [Inclusive Components: Cards](https://inclusive-components.design/cards/)
-- i11y Project Real-World Testing (December 2025): nordcloud.com audit revealed distinction between VoiceOver sequential context vs accessible name, full-card link patterns, and silence-after-action as accessibility issues
+- [Marco's Accessibility Blog](https://www.marcozehe.de/)
+
+### AI Agent Research
+- [WebNav: An Intelligent Agent for Voice-Controlled Web Navigation](https://arxiv.org/html/2503.13843v2)
+- [Designing For Screen Readers: Understanding Mental Models](https://rosenverse.rosenfeldmedia.com/videos/designing-for-screen-readers-understanding-the-mental-models-and-techniques-of-real-users-1)
+
+### i11y Project Testing
+- Safari/VoiceOver testing on macOS (2026-01)
+- Apple.com defense mode test runs
+- Guidepup source code verification (github.com/guidepup/guidepup)

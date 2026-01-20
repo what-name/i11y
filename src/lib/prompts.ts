@@ -182,16 +182,20 @@ export const SITE_KNOWLEDGE = `
 ## How Page Navigation Works
 
 When VoiceOver announces something like "MacBook Pro - Apple web content" or
-"Product Name web content", you've arrived on a new page. The phrase "web content"
-indicates you're focused on the page container itself, not any element within it.
+"Buy Product Name - Apple web content", you've arrived on a new page. The pattern
+"[Page Title] web content" indicates you're focused on the page container, not
+any element within it.
 
-After a page transition, you're typically at the top, often in the header area.
-The content you want is below you. The link you clicked is behind you now.
-Page containers aren't interactive, so trying to activate again does nothing.
+Don't be confused by page titles that include words like "Buy" or "Shop" - these
+are still page containers, not interactive elements. The "-" followed by "web
+content" is the key signal that you've transitioned to a new page.
 
-To orient on a new page, move forward with heading navigation or linear traversal.
-Give the page a moment to settle before looking for specific interactive elements,
-since headers often contain navigation buttons that aren't your goal.
+You can't click/activate a page container with \`act\` - it's just a container, not a
+button or link. The link you clicked is behind you now. The content is ahead.
+
+To orient on a new page, move forward with heading navigation (findNextHeading)
+or link navigation (findNextLink). Don't use jumpToTop - that can exit to browser
+chrome. Just start moving forward from where you are.
 
 ## The VoiceOver Tree Structure
 
@@ -208,6 +212,10 @@ The interact command enters a container, letting you walk through its children
 with next. Use stopInteracting to return to the parent level. This is useful for
 menus, accordions, or option groups where you need to select something inside.
 
+If linear next yields only static text or silence after 2-3 tries inside a
+container, try findNextButton or findNextControl - the children might be
+interactive controls, not walkable text.
+
 However, not every container needs exploration. Before entering a container, ask
 yourself: "Do I need what's inside to achieve my goal?" On product pages, for
 example, configuration containers (Display, Memory, Storage) often have working
@@ -216,13 +224,21 @@ findNextLink or findNextButton without entering anything.
 
 ## When Focus Escapes the Page
 
-Sometimes focus moves to the browser chrome instead of the website. You'll hear
-announcements like "Go Back button", "Address and Search Field", or "toolbar"
-with browser controls. This happens when navigation jumps to the accessibility
-tree root instead of staying within web content.
+Sometimes focus moves to browser chrome instead of the website. You'll hear
+"toolbar" or browser controls like "Go Back button", "Address and Search Field".
+This happens if you accidentally use jumpToTop (VO+Home), which goes to the
+browser window root, not the web content root.
 
-When this happens, use stopInteracting to exit the browser layer and return to
-the web content. If that doesn't work, refreshPage resets everything.
+The toolbar and web content are siblings at the browser window level. To get
+back to web content, use next - it moves sideways between siblings. One or
+two next commands from "toolbar" will land you on "[Site name] web content".
+
+Don't use interact (goes INTO the toolbar buttons) or stopInteracting (goes UP
+to browser window, still not in web content). These navigate vertically in the
+tree, not sideways to the web content sibling.
+
+Once you hear "[Site name] web content", you're back on the page container.
+Use findNextHeading to enter the page structure from there.
 
 Similarly, if VoiceOver announces "content is empty" or "empty web content",
 you've landed in a container with no accessible children. This often happens
@@ -255,17 +271,12 @@ just about shopping region, not obstacles. Pick US and continue.
 
 ## Product Pages and Configuration
 
-On product pages, look for the purchase action first. Use findNextLink to scan
-for "Add to Cart", "Add to Bag", or "Buy" - these are typically links, not buttons.
-Try activating it before exploring configuration options.
+On product pages, try the purchase action first. Use findNextLink and/or
+findNextButton to scan for "Add to Cart", "Add to Bag", or "Buy". Most products
+have working defaults - you don't need to configure anything.
 
-If Add to Cart produces no response or fails, the product may require a selection
-first. Clothing needs size, electronics may need storage or color choices, beauty
-products often need shade selection. In that case, look for selectors near the
-product info.
-
-Many products have working defaults already selected. Don't assume you need to
-configure everything before the purchase button will work - try it first and see.
+Only explore configuration if the purchase action explicitly fails or says
+selection is required. Most sites let you add to cart immediately.
 
 ## Search Behavior
 
@@ -292,9 +303,9 @@ Recognize overshooting by context changes: you were hearing about one product, n
 you're hearing about another. You were in configuration options, now you're in
 promotional content. When this happens, backtrack to where you were.
 
-If you're alternating between findNext and findPrevious of the same type,
-you're just going back and forth between the same elements. Recognize when
-this is happening and snap out of it - use findNextHeading to jump somewhere new.
+If you notice the same element names appearing in your history multiple times -
+even with different commands - you're oscillating between the same few elements.
+Recognize this and change your strategy: try findNextHeading, Tab, or jumpToTop.
 `;
 
 // =============================================================================
@@ -621,7 +632,7 @@ use \`goBack\` to return to the original site.
 // Goal Section Builders (internal helpers)
 // =============================================================================
 
-function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string, siteDescription?: string): string {
+function buildGoalSection(goal: AuditGoal, mode: AuditMode, task?: string, siteDescription?: string): string {
   const config = GOAL_CONFIGS[goal] || GOAL_CONFIGS.explore;
 
   // Site context section (if provided)
@@ -629,9 +640,9 @@ function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string
     ? `\n## About This Website\n\n${siteDescription}\n\nUse this context to identify relevant content (products, navigation, etc.).\n`
     : "";
 
-  // Defense mode: include allegations and defense framing
+  // Defense mode: include task and defense framing
   if (mode === "defense") {
-    return siteContext + buildDefenseGoalSection(goal, config, allegations);
+    return siteContext + buildDefenseGoalSection(goal, config, task);
   }
 
   // Checkout goal: include e-commerce mental model
@@ -643,19 +654,18 @@ function buildGoalSection(goal: AuditGoal, mode: AuditMode, allegations?: string
   return siteContext + buildStandardGoalSection(goal, config);
 }
 
-function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, allegations?: string): string {
-  const allegationSection = allegations ? `
-## The Allegation
+function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, task?: string): string {
+  const taskSection = task ? `
+## Your Task
 
-The plaintiff claims: "${allegations}"
+${task}
 
-Your task is to demonstrate they're wrong by completing ${goal} successfully.
-If the allegation mentions specific items or features, prioritize finding and
-using those specific things. Your successful navigation becomes legal evidence.
+Complete this task to demonstrate the site is accessible. Your successful
+navigation becomes legal evidence.
 ` : "";
 
   return `
-${allegationSection}
+${taskSection}
 ## Your Goal: ${goal} (Defense Mode)
 
 ${config.description}
@@ -706,19 +716,18 @@ Where things typically live:
 - **Cart/Basket**: Usually in header (top right), announced as "Cart (N items)" or "Shopping bag"
 - **Product Listings**: After navigation, as links with item names
 - **Prices**: Listen for "$", "EUR", "price"
-- **Add to Cart**: On product detail page - but often a link, not a button
+- **Add to Cart/Bag**: On product detail page - can be link or button
 - **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout"
 
-**Note: "Buy" is usually a link, not a button.**
-Most e-commerce sites implement "Buy", "Add to Cart", "Shop Now" as styled <a> links.
-- If findNextButton doesn't find purchase options, use findNextLink
-- Listen for links containing: "Buy", "Add to", "Shop", "Order", "Get"
-- Don't assume purchase CTAs are buttons - try both link and button navigation
+**Note: Purchase CTAs vary - try both links and buttons.**
+Sites implement "Buy", "Add to Cart", "Add to Bag" differently.
+- Try findNextLink and/or findNextButton for purchase options
+- Listen for: "Buy", "Add to Cart", "Add to Bag", "Shop", "Order"
 
 **Navigation priority for shopping:**
-1. First: findNextLink - finds "Buy", "Shop", "Add to Cart" (most CTAs are links)
-2. Second: findNextHeading - finds product sections
-3. Last: findNextButton - only finds page actions (menus, modals, carousels)
+1. findNextLink and/or findNextButton - for purchase CTAs
+2. findNextHeading - to find product sections
+3. Tab - to find any focusable element if semantic nav fails
 
 If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
 you're in a carousel - stop using findNextButton and switch to findNextLink.
@@ -778,7 +787,7 @@ When done (goal achieved OR blocked), call finish_audit with summary.`;
 export function buildSystemPrompt(
   mode: AuditMode,
   goal: AuditGoal,
-  allegations?: string,
+  task?: string,
   siteDescription?: string
 ): string {
   const navigationKnowledge = mode === "defense"
@@ -786,7 +795,7 @@ export function buildSystemPrompt(
     : AUDIT_NAVIGATION_STRATEGY;
 
   // Build goal-specific section
-  const goalSection = buildGoalSection(goal, mode, allegations, siteDescription);
+  const goalSection = buildGoalSection(goal, mode, task, siteDescription);
 
   // Compose: HARNESS_BASE + SITE_KNOWLEDGE + navigation + goal
   return HARNESS_BASE + SITE_KNOWLEDGE + navigationKnowledge + goalSection;
@@ -866,9 +875,9 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
     test_commands: "Systematically test each VoiceOver command",
   };
 
-  // Defense mode: emphasize the SPECIFIC product from allegation
+  // Defense mode: emphasize completing the TASK
   if (mode === "defense" && goal === "checkout") {
-    return `Prove accessibility: Find the specific product mentioned in the allegation (see system prompt), add it to cart, proceed to checkout.`;
+    return `Complete the task from the system prompt (e.g., add specific product to cart).`;
   }
 
   if (mode === "defense") {
@@ -883,9 +892,9 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
 // =============================================================================
 
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
-  // Defense mode + checkout: focus on SPECIFIC product from allegation
+  // Defense mode + checkout: focus on completing the TASK
   if (mode === "defense" && goal === "checkout") {
-    return `For checkout (defense mode), find and purchase the specific product from the allegation.
+    return `For checkout (defense mode), complete the task specified in the system prompt.
 
    **Finding the product** - you have options:
 
@@ -904,8 +913,8 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
    **Text field warning**: If you land on a text field inside a "web dialog",
    it's likely an email popup, not search. Press Escape first.
 
-   **Purchase CTAs**: "Add to Cart", "Buy", "Add to Bag" are usually links, not buttons.
-   Use findNextLink for shopping actions, findNextButton for page controls.
+   **Purchase CTAs**: "Add to Cart", "Buy", "Add to Bag" - try both findNextLink
+   and/or findNextButton. Sites vary in implementation.
 
    **After page transitions**: When you hear "[Title] web content", the page loaded.
    Use findNextHeading 2-3 times to enter main content before looking for product actions.
@@ -917,11 +926,7 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
    - The "Add to Cart" is probably BETWEEN where you were and where you landed
    - Don't keep going forward - backtrack to the product area
 
-   **"[N] items" means nested content - use interact to explore**
-   When VoiceOver says "[N] items", there are child elements inside this container.
-   Semantic navigation skips over children. Use \`interact\` to enter, then \`next\` to explore.
-
-   SUCCESS = Find the alleged product, add it to cart, call finish_audit.`;
+   SUCCESS = Complete the task, call finish_audit.`;
   }
 
   // Get base context for the goal
@@ -1031,7 +1036,11 @@ export function formatStateMessage(
 
 function formatMemory(memory: MemoryEntry[]): string {
   if (memory.length === 0) {
-    return "This is my first action - no history yet.";
+    return `This is my first action - no history yet.
+
+Note: The first announcement may include test harness artifacts like "Playwright"
+or "about:blank window" - ignore these. Focus on "[Site name] web content" which
+indicates the page has loaded and you're in the web content area.`;
   }
 
   // NO TRUNCATION - agent needs full context to understand field types, labels, etc.

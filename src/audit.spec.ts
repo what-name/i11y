@@ -34,7 +34,7 @@ import path from "path";
 const AUDIT_URL = process.env.AUDIT_URL || "https://example.com";
 const AUDIT_GOAL = (process.env.AUDIT_GOAL || "explore") as AuditGoal;
 const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
-const ALLEGATIONS = process.env.ALLEGATIONS || "";
+const TASK = process.env.TASK || "";  // Positive instruction: "Add MacBook M4 Pro to cart"
 const SITE_CONTEXT = process.env.SITE_CONTEXT || "";  // Optional: "Women's fashion e-commerce site selling dresses and clothing"
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
 const MODEL_ID = process.env.MODEL_ID || "grok-4-1-fast-non-reasoning";
@@ -158,11 +158,8 @@ test.describe("Accessibility Audit", () => {
     console.log(`🌐 URL: ${AUDIT_URL}`);
     console.log(`🎯 Goal: ${AUDIT_GOAL}`);
     console.log(`🛡️ Mode: ${AUDIT_MODE}`);
-    if (AUDIT_MODE === "defense" && ALLEGATIONS) {
-      console.log(`📋 Allegations to test:`);
-      ALLEGATIONS.split(/\d+\./).filter(a => a.trim()).forEach((a, i) => {
-        console.log(`   ${i + 1}. ${a.trim()}`);
-      });
+    if (AUDIT_MODE === "defense" && TASK) {
+      console.log(`📋 Task: ${TASK}`);
     }
     console.log(`📊 Max steps: ${MAX_STEPS}`);
     console.log(`🤖 Model: ${MODEL_ID}`);
@@ -205,7 +202,7 @@ test.describe("Accessibility Audit", () => {
 **Mode:** ${AUDIT_MODE}
 **Screen Reader:** VoiceOver (macOS)
 **Date:** ${new Date().toISOString()}
-${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${ALLEGATIONS}\n` : ""}
+${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
 ---
 
 `);
@@ -402,7 +399,7 @@ ${AUDIT_MODE === "defense" && ALLEGATIONS ? `\n## Allegations Being Tested\n${AL
       const stuckWarning = [contextSummary, rawStuckWarning].filter(Boolean).join("\n\n") || null;
 
       // Build messages for single-step Grok call
-      const systemPrompt = buildSystemPrompt(AUDIT_MODE, AUDIT_GOAL, ALLEGATIONS, SITE_CONTEXT);
+      const systemPrompt = buildSystemPrompt(AUDIT_MODE, AUDIT_GOAL, TASK, SITE_CONTEXT);
 
       // Save actual system prompt to conversation log on first step
       if (step === 1) {
