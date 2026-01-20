@@ -141,7 +141,7 @@ JUMP BY ELEMENT TYPE:
 **Page Navigation:**
 • \`jumpToTop\` - Jump to top of page (VO+Home)
 • \`jumpToBottom\` - Jump to bottom of page (VO+End)
-• \`refreshPage\` - Reload the page (nuclear option for stuck states)
+• \`refreshPage\` - Reload the page (last resort - resets ALL progress)
 
 **Typing:**
 • \`type_text\` - Type into current input field
@@ -194,8 +194,9 @@ You can't click/activate a page container with \`act\` - it's just a container, 
 button or link. The link you clicked is behind you now. The content is ahead.
 
 To orient on a new page, move forward with heading navigation (findNextHeading)
-or link navigation (findNextLink). Don't use jumpToTop - that can exit to browser
-chrome. Just start moving forward from where you are.
+or link navigation (findNextLink). At the page container level, avoid jumpToTop
+as it may exit to browser chrome. Once you're inside the page structure (hearing
+element types like headings or links), jumpToTop becomes a safe recovery option.
 
 ## The VoiceOver Tree Structure
 
@@ -208,9 +209,10 @@ siblings at the same tree level. It jumps over nested children entirely. This is
 efficient for scanning page structure, but it means you can skip past content
 that's organized into containers.
 
-The interact command enters a container, letting you walk through its children
-with next. Use stopInteracting to return to the parent level. This is useful for
-menus, accordions, or option groups where you need to select something inside.
+When you hear "[N] items", try next first - VoiceOver's default mode often lets
+you navigate directly into list children without extra steps. If next skips over
+the container instead of entering it, use interact to enter explicitly, then next
+to walk through children. Use stopInteracting to exit back to the parent level.
 
 If linear next yields only static text or silence after 2-3 tries inside a
 container, try findNextButton or findNextControl - the children might be
@@ -226,8 +228,10 @@ findNextLink or findNextButton without entering anything.
 
 Sometimes focus moves to browser chrome instead of the website. You'll hear
 "toolbar" or browser controls like "Go Back button", "Address and Search Field".
-This happens if you accidentally use jumpToTop (VO+Home), which goes to the
-browser window root, not the web content root.
+
+This can happen after page transitions when you're at the "[Site] web content"
+container boundary - at this level, jumpToTop may exit to browser chrome.
+Once you're inside the page (on headings, links, buttons), jumpToTop is safe.
 
 The toolbar and web content are siblings at the browser window level. To get
 back to web content, use next - it moves sideways between siblings. One or
@@ -264,10 +268,10 @@ memorizing specific keywords.
 
 ## Locale and Region
 
-Sites may show locale popups; stay on the target region version
-of websites. When sites ask about country or region, select United States.
-If you see local region (local region), navigate past it. Locale selectors are
-just about shopping region, not obstacles. Pick US and continue.
+Sites may show locale or region selectors or non-English
+content. This is normal - just navigate past it. The page structure is the same
+regardless of language. Don't get distracted by locale popups - skip them and
+continue toward your goal.
 
 ## Product Pages and Configuration
 
@@ -356,12 +360,21 @@ WHEN IN A COOKIE DIALOG/BANNER:
 - Once you find Accept/OK button, use act to click it
 - If action times out or no response, use findNextHeading to continue
 
-WHEN IN A COMPLEMENTARY REGION (region selector, sidebar, etc.):
-- These are often skippable - not critical to your task
-- "Choose country or region" is usually not a relevant item
-- To skip: use findNextHeading to jump to main content
-- Or press Escape if it behaves like an overlay
-- Constraint: stopInteracting exits web content entirely - avoid it here.
+WHEN YOU HEAR "complementary" (sidebar, locale selector, etc.):
+- Complementary regions are landmark siblings to main content, not part of it
+- They contain sidebars, locale selectors, and other secondary content
+- Skip these - your goal is in main content
+- Semantic navigation (findNextHeading, findNextLink) searches within the current
+  region only, so these commands may return "not found" inside complementary
+- To escape: use \`next\` repeatedly until you hear "main" or main content elements
+- Alternative: use \`previous\` to backtrack to where you came from
+
+WHEN IN TABS OR CAROUSELS:
+- If you hear "tab, X of Y" or "selected tab" repeatedly, you're in a tabbed section
+- Promotional carousels (videos, featured content) are not product links
+- Signs of a trap: cycling through "1 of 5", "2 of 5", "3 of 5" etc. multiple times
+- Escape method: use \`stopInteracting\` to exit the tab group, then continue
+- Don't spend many steps navigating tabs unless they contain your goal content
 
 WHEN EXPLORING A NEW PAGE:
 - Use findNextHeading to scan structure first (builds mental map)
@@ -396,15 +409,26 @@ COMMON WEB PATTERNS (use these predictions):
 
 ## Stuck Recovery
 
-If same announcement 3+ times:
-1. Try \`findNextHeading\` - jump past current area (most effective)
-2. Try \`press\` with "Escape" - close any dialog/overlay
-3. Only try \`stopInteracting\` if you previously used \`interact\` to enter something
-4. If still stuck after 5 attempts, report as blocker and finish
+Recovery depends on WHERE you are:
 
-Note: stopInteracting is only for exiting containers you explicitly entered with interact.
-If you just landed somewhere (like a complementary region on page load), stopInteracting will
-exit web content entirely - not what you want. Use findNextHeading instead.`;
+**If hearing "toolbar" or browser controls** (Go Back, Address field):
+→ Use \`next\` repeatedly until you hear "[Site] web content", then findNextHeading
+
+**If hearing page elements** (headings, links, buttons, text in main content):
+→ Try \`findNextHeading\` to jump past current area
+→ Try \`press\` "Escape" if in a dialog
+
+**If in footer area** (Terms, Privacy, Legal, Copyright):
+→ Use \`findPreviousHeading\` to backtrack toward main content
+→ Don't use jumpToTop - it may land on complementary/sidebar regions
+
+**If hearing "[Site] web content"** (at page container boundary):
+→ Use \`findNextHeading\` to enter page structure - avoid jumpToTop at this level
+
+**If nothing works after 5 attempts**: report as blocker and finish.
+
+Note on stopInteracting: only use it to exit containers you explicitly entered
+with interact. At page level, it exits web content entirely.`;
 
 // =============================================================================
 // DEFENSE_NAVIGATION_PRINCIPLES: Principled approach for poorly coded sites
@@ -412,14 +436,17 @@ exit web content entirely - not what you want. Use findNextHeading instead.`;
 
 export const DEFENSE_NAVIGATION_PRINCIPLES = `
 
-## Defense Mode: Prove Accessibility Works
+## Defense Mode: Complete The Task
 
 You are conducting a defense audit in response to an ADA accessibility lawsuit.
-Your mission: prove this website is accessible, even if it's difficult.
+Your mission: **complete the assigned task** (e.g., add product to cart). Success proves accessibility.
 
-**Reality**: This site is being sued for accessibility issues.
-Expect the site to be poorly coded. Expect some navigation methods to fail.
-This is exactly why you need to understand when and why different methods work.
+**Task completion is the evidence.** A blind user who can buy a product proves the site works.
+Don't spend time "documenting structure" - spend time reaching your goal.
+
+When you find something relevant to your task (like a "MacBook" heading when your task
+mentions MacBook), EXPLORE IT immediately. Use next/findNextLink to look for product
+links, not just more headings. The goal isn't to count all headings - it's to shop.
 
 ## Navigation Principles For Poorly Coded Sites
 
@@ -451,7 +478,7 @@ Each navigation method can fail. Recognize the failure and switch:
 - Semantic command returns "not found" → Page lacks that element type. Don't retry. Try Tab or next.
 - Tab produces no change → Focus may be trapped. Try \`next\` to walk the accessibility tree.
 - \`next\` produces no change → May need to \`interact\` to enter a container, or try \`act\` on current element.
-- Nothing works after many attempts → Try \`refreshPage\` as nuclear reset.
+- Nothing works after 10+ varied attempts → Consider \`refreshPage\`, but it resets ALL progress.
 
 **PRINCIPLE 3: Don't retry, adapt**
 
@@ -500,36 +527,44 @@ When you encounter something new:
 - When you hear button → \`act\` to dismiss
 - If stuck: \`press\` "Escape" might dismiss it
 
+**Complementary regions (sidebars, locale selectors):**
+- If you hear "complementary" in the announcement, you've landed on a sidebar
+- These are landmark siblings to main content - your goal isn't here
+- Semantic navigation searches within the current landmark, so findNextHeading
+  may return "not found" even though the page has headings
+- Escape with \`next\` repeatedly until you hear "main" or product-related content
+- Alternative: \`previous\` to backtrack to where you were
+
+**Tabbed sections and carousels:**
+- If you hear "tab, X of Y" or "selected tab" repeatedly, you're in a tabbed section
+- Promotional carousels (videos, galleries) are common traps - they're not product links
+- Signs you're trapped: cycling through "1 of 5", "2 of 5", "3 of 5" etc. multiple times
+- Escape method: use \`stopInteracting\` to exit the tab group, then continue navigation
+- These sections are promotional content, not shopping paths - exit quickly
+
 **Finding interactive elements on bad pages:**
 - Tab finds anything focusable (links, buttons, inputs) even without proper ARIA
 - \`next\` walks everything in the accessibility tree
 - Use both when semantic commands fail
 
-## Evidence Collection
+## When To Report
 
-**For SUCCESSFUL actions (proving accessibility works):**
-\`\`\`
-report_finding({
-  type: "evidence",
-  severity: "minor",
-  what_i_heard: "[VoiceOver announcement]",
-  what_i_expected: "Ability to [do X]",
-  user_impact: "ACCESSIBLE: User CAN [do X]. Method: [how you did it]"
-})
-\`\`\`
+Don't stop to report findings mid-task. Focus on completing the task.
 
-**For GENUINE barriers (only after trying multiple methods):**
+**Only report a barrier if it actually blocks task completion:**
 \`\`\`
 report_finding({
   type: "barrier",
-  severity: "critical|serious|moderate",
+  severity: "critical",
   wcag_criterion: "X.X.X",
   what_i_heard: "[VoiceOver announcement]",
   what_i_expected: "[Expected behavior]",
-  user_impact: "BARRIER: After trying [methods], could not [do X]",
-  task_blocked: true|false
+  user_impact: "BLOCKED: After trying [methods], could not [complete task]",
+  task_blocked: true
 })
 \`\`\`
+
+Most issues you encounter won't block the task - work around them and continue.
 
 ## What You'll Encounter On Bad Sites
 
@@ -569,17 +604,32 @@ or look for a live region that might have updated silently.
 
 ## Staying In Web Content
 
-**To escape frames/popups, use these methods:**
-- \`press key=Escape\` - Dismiss popups/modals
-- \`findNextHeading\` or \`findNextLink\` - Jump past the current area
-- \`jumpToTop\` then \`next\` - Reset position and explore
-- \`refreshPage\` - Nuclear option if truly stuck
+**Recovery depends on context:**
 
-If you hear "Out of [site name] web content" - you've left the page.
-Use \`interact\` to re-enter the web content, or \`refreshPage\` to recover.
+If in a popup/modal: \`press key=Escape\` to dismiss
 
-VoiceOver sometimes suggests "press Control-Option-Shift-Up Arrow" to exit.
-Constraint: Following this can exit to browser toolbar - avoid unless necessary.
+If lost in main content (hearing headings, links, buttons):
+→ \`findNextHeading\` or \`findNextLink\` to jump past current area
+
+If in footer area (Terms, Privacy, Legal, Copyright):
+→ Use \`findPreviousHeading\` to backtrack toward main content
+→ Don't use jumpToTop - it may land on complementary/sidebar regions
+
+If hearing "complementary" (sidebar, locale selector):
+→ You're in a landmark sibling to main, not inside it
+→ findNextHeading searches within this region and may fail
+→ Use \`next\` repeatedly to move past this region to main content
+
+If hearing "toolbar" or browser controls (Go Back, Address field):
+→ Use \`next\` repeatedly until "[Site] web content", then findNextHeading
+→ Don't use interact (enters toolbar) or stopInteracting (stays at browser level)
+
+If hearing "[Site] web content" (at page container boundary):
+→ Use findNextHeading to enter page - avoid jumpToTop at this level
+
+**refreshPage is rarely needed.** Being on the wrong product page is not a reason
+to refresh. Use goBack or navigation to find your target. Only refresh if truly
+stuck (same element after 10+ different commands).
 
 ## Footer Links To Skip
 
@@ -622,11 +672,10 @@ use \`goBack\` to return to the original site.
 
 ## Mindset
 
-- You are not looking for problems. You are trying to succeed.
+- You are not looking for problems. You are trying to complete the task.
 - A difficult site is still accessible if you can get through it
 - Difficult navigation ≠ impossible - keep trying different approaches
-- Every successful action is legal evidence that the site works
-- Document what METHOD worked, not just that it worked`;
+- Task completion is the evidence. When you succeed, call finish_audit.`;
 
 // =============================================================================
 // Goal Section Builders (internal helpers)
@@ -660,21 +709,12 @@ function buildDefenseGoalSection(goal: AuditGoal, config: GoalConfig, task?: str
 
 ${task}
 
-Complete this task to demonstrate the site is accessible. Your successful
-navigation becomes legal evidence.
+Complete this exact task - no substitutions. "Buy [Other Product]" links are
+distractions. Keep scanning for your target.
 ` : "";
 
   return `
 ${taskSection}
-## Your Goal: ${goal} (Defense Mode)
-
-${config.description}
-
-Your successful navigation demonstrates accessibility. Document your path.
-
-Only declare the site inaccessible if you've tried semantic navigation, Tab,
-and linear traversal, and none could make progress. Explain what you tried.
-
 When done, call finish_audit with goal_achieved true or false and a summary.`;
 }
 
@@ -875,13 +915,10 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
     test_commands: "Systematically test each VoiceOver command",
   };
 
-  // Defense mode: emphasize completing the TASK
-  if (mode === "defense" && goal === "checkout") {
-    return `Complete the task from the system prompt (e.g., add specific product to cart).`;
-  }
-
+  // Defense mode: always task-focused. The TASK from system prompt is the goal.
+  // Note: audit.spec.ts enforces goal="checkout" for defense mode
   if (mode === "defense") {
-    return `Prove this site is accessible: ${goals[goal]}`;
+    return `Complete the task from the system prompt. Task completion = lawsuit defense.`;
   }
 
   return goals[goal];
@@ -892,9 +929,9 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode): string {
 // =============================================================================
 
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
-  // Defense mode + checkout: focus on completing the TASK
-  if (mode === "defense" && goal === "checkout") {
-    return `For checkout (defense mode), complete the task specified in the system prompt.
+  // Defense mode: always task-focused (audit.spec.ts forces goal="checkout")
+  if (mode === "defense") {
+    return `Complete the task from the system prompt.
 
    **Finding the product** - you have options:
 
@@ -929,7 +966,7 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
    SUCCESS = Complete the task, call finish_audit.`;
   }
 
-  // Get base context for the goal
+  // Audit mode: goal-specific context
   const contexts: Record<AuditGoal, string> = {
     checkout: `For checkout, I need to:
    - Find ANY product (look for product names, prices, "shop", "collection" links)
@@ -976,17 +1013,7 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
    Test methodically through all available navigation commands.`,
   };
 
-  const baseContext = contexts[goal] || contexts.explore;
-
-  // Defense mode: add defense framing
-  if (mode === "defense") {
-    return `${baseContext}
-
-   **Defense mode**: Every successful action is legal evidence. Document what worked.
-   If stuck, try multiple methods (semantic, Tab, next) before declaring failure.`;
-  }
-
-  return baseContext;
+  return contexts[goal] || contexts.explore;
 }
 
 // =============================================================================
@@ -1073,6 +1100,18 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   // Check for same announcement repeating with SAME action (loop)
   if (allSameAnnouncement && !differentActions) {
     return `Loop detected: Repeating the same action and getting the same result. The command "${last3[0].action}" won't produce different results. Try a different command entirely: if using findNext*, try Tab. If using Tab, try next. If nothing works, use goBack or jumpToTop.`;
+  }
+
+  // Check for tab/carousel cycling (X of Y patterns)
+  const tabPattern = /(\d+)\s+of\s+(\d+)/i;
+  const tabMatches = last3.map(m => m.heard.match(tabPattern)).filter(Boolean);
+  if (tabMatches.length >= 2) {
+    // If we see multiple "X of Y" patterns, we're cycling through tabs
+    const totals = tabMatches.map(m => m![2]);
+    if (new Set(totals).size === 1) {
+      // Same total means same carousel - we're stuck
+      return `Tab/carousel trap: You're cycling through items in a tabbed section (hearing "X of ${totals[0]}" repeatedly). These are usually promotional content, not product links. Use \`stopInteracting\` to exit this group and continue with findNextHeading.`;
+    }
   }
 
   // Check for repeated "not found"

@@ -32,12 +32,28 @@ import path from "path";
 
 // Configuration from environment
 const AUDIT_URL = process.env.AUDIT_URL || "https://example.com";
-const AUDIT_GOAL = (process.env.AUDIT_GOAL || "explore") as AuditGoal;
 const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
-const TASK = process.env.TASK || "";  // Positive instruction: "Add MacBook M4 Pro to cart"
-const SITE_CONTEXT = process.env.SITE_CONTEXT || "";  // Optional: "Women's fashion e-commerce site selling dresses and clothing"
+const TASK = process.env.TASK || "";
+const SITE_CONTEXT = process.env.SITE_CONTEXT || "";
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
 const MODEL_ID = process.env.MODEL_ID || "grok-4-1-fast-non-reasoning";
+
+// Validation and goal resolution for defense mode
+// Defense mode REQUIRES a task and always uses "checkout" goal (task completion, not exploration)
+if (AUDIT_MODE === "defense") {
+  if (!TASK) {
+    throw new Error(
+      "Defense mode requires TASK environment variable.\n" +
+      "Example: TASK='Add MacBook M4 Pro to bag' AUDIT_MODE='defense' AUDIT_URL='...' bun run audit"
+    );
+  }
+}
+
+// For defense mode, always use checkout goal (task-focused)
+// For audit mode, respect AUDIT_GOAL env var (defaults to explore)
+const AUDIT_GOAL: AuditGoal = AUDIT_MODE === "defense"
+  ? "checkout"
+  : (process.env.AUDIT_GOAL || "explore") as AuditGoal;
 
 // Types for LLM interaction
 interface ToolCall {
