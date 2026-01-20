@@ -37,7 +37,7 @@ const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const ALLEGATIONS = process.env.ALLEGATIONS || "";
 const SITE_CONTEXT = process.env.SITE_CONTEXT || "";  // Optional: "Women's fashion e-commerce site selling dresses and clothing"
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
-const MODEL_ID = process.env.MODEL_ID || "grok-4-1-fast-reasoning";
+const MODEL_ID = process.env.MODEL_ID || "grok-4-1-fast-non-reasoning";
 
 // Types for LLM interaction
 interface ToolCall {

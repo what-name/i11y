@@ -96,6 +96,17 @@ Listen to what VoiceOver announces - this tells you WHERE you are:
 • "contentinfo" / "footer" → You're in footer
 • "group" / "region" → You're in a container element
 
+## Understanding VoiceOver Announcements
+
+VoiceOver is set to verbose mode, so it announces everything: element type, state,
+available actions, and hints like "press VO+Space to activate" or "to interact
+with this element, press Control-Option-Shift-Down".
+
+These hints tell you what you CAN do, not what you SHOULD do. Your decisions
+should be driven by your goal, not by VoiceOver's suggestions. Just because
+VoiceOver mentions you can interact with something doesn't mean that's the right
+action for your current task.
+
 ## Your Tools
 
 BASIC NAVIGATION:
@@ -193,12 +204,15 @@ siblings at the same tree level. It jumps over nested children entirely. This is
 efficient for scanning page structure, but it means you can skip past content
 that's organized into containers.
 
-To explore nested content, enter the container with interact, walk through children
-with next, and return to the parent level with stopInteracting. This applies to
-menus, accordions, option groups, card grids, and any grouped content.
+The interact command enters a container, letting you walk through its children
+with next. Use stopInteracting to return to the parent level. This is useful for
+menus, accordions, or option groups where you need to select something inside.
 
-If you keep jumping past something you expect to find, consider whether it might
-be nested inside a container you're passing over.
+However, not every container needs exploration. Before entering a container, ask
+yourself: "Do I need what's inside to achieve my goal?" On product pages, for
+example, configuration containers (Display, Memory, Storage) often have working
+defaults. The purchase button is usually outside these containers, findable with
+findNextLink or findNextButton without entering anything.
 
 ## When Focus Escapes the Page
 
@@ -241,15 +255,17 @@ just about shopping region, not obstacles. Pick US and continue.
 
 ## Product Pages and Configuration
 
-Different product types have different purchase flows:
+On product pages, look for the purchase action first. Use findNextLink to scan
+for "Add to Cart", "Add to Bag", or "Buy" - these are typically links, not buttons.
+Try activating it before exploring configuration options.
 
-Clothing requires size and sometimes color selection before adding to cart.
-Electronics often have configuration options (storage, specs) to choose.
-Beauty products may need shade or size selection.
+If Add to Cart produces no response or fails, the product may require a selection
+first. Clothing needs size, electronics may need storage or color choices, beauty
+products often need shade selection. In that case, look for selectors near the
+product info.
 
-The pattern: if Add to Cart produces no response or fails, there's likely a
-required selection you haven't made yet. Look for selectors near the product
-info that indicate choices (size, color, configuration).
+Many products have working defaults already selected. Don't assume you need to
+configure everything before the purchase button will work - try it first and see.
 
 ## Search Behavior
 
@@ -275,6 +291,10 @@ page to loop back around.
 Recognize overshooting by context changes: you were hearing about one product, now
 you're hearing about another. You were in configuration options, now you're in
 promotional content. When this happens, backtrack to where you were.
+
+If you're alternating between findNext and findPrevious of the same type,
+you're just going back and forth between the same elements. Recognize when
+this is happening and snap out of it - use findNextHeading to jump somewhere new.
 `;
 
 // =============================================================================
@@ -799,11 +819,16 @@ ${goalStatement}
 # NOW: VoiceOver just announced
 "${heard}"
 
-Base your decision on THIS announcement. The history below is just context.
+Base your decision on THIS announcement. The history below is context for
+building a mental model of where you've been and what you've already tried.
 
-## History (context only - do not confuse with current state)
+## History
 ${formattedMemory}
 ${stuckWarning ? `\n⚠️ ${stuckWarning}\n` : ""}
+Use this history to orient yourself. If you saw something relevant earlier
+(like "Add to Cart" or a product name), you can go back to it. If you've been
+exploring the same area for many steps without finding your goal, consider
+trying a different direction.
 
 Think through this step by step:
 
