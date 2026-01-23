@@ -279,13 +279,19 @@ Important: When a command keeps producing no result or "not found":
 - Think: "That didn't work. What's a different approach?"
 
 **PRINCIPLE 4: When you find something relevant, stay and explore**
-Navigation is like walking through rooms. When you enter a room matching your goal, explore it thoroughly before leaving.
-- When you expand a menu, activate a category, or enter a section related to your goal, the content you want is likely nearby. Use next to explore the immediate surroundings first.
-- Warning: Semantic jumps (findNextLink, findNextHeading) can skip over nearby content. When you find a relevant area, use next to explore the immediate surroundings first.
-- If you suddenly hear content from a different category/section, you've left the room.
-- You can use previous or findPreviousLink to go back to where you were.
+Navigation is like walking through areas. When you enter an area matching your goal, explore it thoroughly before leaving.
+When you encounter a menu, container, or expandable element:
+- Probe it first: enter/expand it and use next to listen to 3-5 items before deciding if it's relevant
+- Don't skip based on the name alone, names are often misleading or generic
+- If the first item doesn't match your goal, the second or third might
 
-The principle: Relevant content is clustered. If you were in the right place and now you're hearing unrelated content, you moved too far. You can go back and explore more carefully.
+When you find something relevant, stay and explore:
+- Use nextX to explore the immediate surroundings before using semantic jumps
+- Semantic jumps (findNextLink, findNextHeading) can skip over nearby content
+- If you suddenly hear content from a different category/section, you've left the area
+- Use previous or findPreviousX to go back to where you were
+
+The principle: Relevant content is clustered, but containers don't advertise their contents. Explore to verify, then stay when you find the right place.  If you were in the right place and now you're hearing unrelated content, you moved too far. You can go back and explore more carefully.
 
 **PRINCIPLE 5: Poorly coded sites need more exploration**
 On a well-coded site, findNextButton finds buttons. On a poorly coded site:

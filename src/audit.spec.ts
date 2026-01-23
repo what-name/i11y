@@ -198,8 +198,9 @@ test.describe("Accessibility Audit", () => {
       previousAnnouncement: "",
     };
 
-    // Initialize precise memory for pattern-based thinking (30 steps for better context)
-    const preciseMemory = new PreciseMemory(30);
+    // Initialize precise memory - NO LIMIT, agent sees full history
+    // Using 10000 as "effectively unlimited" for a 200-step max audit
+    const preciseMemory = new PreciseMemory(10000);
 
     // Initialize accumulated context for mental model building
     const accumulatedContext: AccumulatedContext = {
