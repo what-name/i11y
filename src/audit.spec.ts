@@ -44,7 +44,7 @@ if (AUDIT_MODE === "defense") {
   if (!TASK) {
     throw new Error(
       "Defense mode requires TASK environment variable.\n" +
-      "Example: TASK='Add MacBook M4 Pro to bag' AUDIT_MODE='defense' AUDIT_URL='...' bun run audit"
+      "Example: TASK='Add MacBook Pro M4 to bag' AUDIT_MODE='defense' AUDIT_URL='...' bun run audit"
     );
   }
 }
@@ -434,6 +434,14 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
         { role: "system" as const, content: systemPrompt },
         { role: "user" as const, content: userPrompt }
       ];
+
+      // Write full context to file for debugging (overwrites on each step)
+      const fullContextPath = path.join(evidencePath, "full_llm_context.json");
+      await fs.writeFile(fullContextPath, JSON.stringify({
+        step,
+        timestamp: new Date().toISOString(),
+        messages: llmMessages
+      }, null, 2));
 
       // Log raw message object on first step
       if (step === 1) {
