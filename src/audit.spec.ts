@@ -198,8 +198,8 @@ test.describe("Accessibility Audit", () => {
       previousAnnouncement: "",
     };
 
-    // Initialize precise memory for pattern-based thinking (10 steps for better pattern recognition)
-    const preciseMemory = new PreciseMemory(10);
+    // Initialize precise memory for pattern-based thinking (30 steps for better context)
+    const preciseMemory = new PreciseMemory(30);
 
     // Initialize accumulated context for mental model building
     const accumulatedContext: AccumulatedContext = {
@@ -424,6 +424,7 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
 
       const userPrompt = buildUserMessage(
         heard,
+        TASK,
         AUDIT_GOAL,
         AUDIT_MODE,
         preciseMemory.getAll(),
