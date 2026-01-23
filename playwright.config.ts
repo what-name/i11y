@@ -17,6 +17,14 @@ const config: PlaywrightTestConfig = {
         video: "on",
       },
     },
+    {
+      name: "chromium",
+      use: {
+        ...devices["Desktop Chrome"],
+        headless: false, // VoiceOver requires GUI
+        video: "on",
+      },
+    },
   ],
 };
 
