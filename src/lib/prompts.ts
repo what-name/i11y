@@ -420,6 +420,57 @@ The key is recognizing when you're making progress toward the product versus wan
 - Don't keep going forward - backtrack to the product area.`;
 
 // =============================================================================
+// Executor System Prompt (for two-step architecture)
+// =============================================================================
+
+export const EXECUTOR_SYSTEM_PROMPT = `You are an executor. You receive a decision and must call the corresponding tool.
+
+TOOL MAPPING:
+- Navigation commands (next, findNextHeading, act, press key=Tab, etc.) → navigate tool
+- type_text text="..." → type_text tool
+- finish_audit → finish_audit tool
+
+You MUST call exactly one tool matching the decision.`;
+
+// =============================================================================
+// Decision Parser (for two-step architecture)
+// =============================================================================
+
+/**
+ * Parse the DECISION from thinking output.
+ * Looks for "DECISION: [action]" pattern, with fallbacks for variations.
+ */
+export function parseDecision(output: string): string {
+  // Strip markdown formatting
+  const cleanOutput = output.replace(/\*\*/g, '').replace(/\*/g, '');
+
+  // PRIMARY: Look for DECISION: [action]
+  const match = cleanOutput.match(/DECISION:\s*(.+?)(?:\n|$)/i);
+  if (match) {
+    return match[1].trim();
+  }
+
+  // FALLBACK: look for command names in last few lines
+  const commands = [
+    "findNextHeading", "findNextLink", "findNextButton", "findNextControl",
+    "findNextTextField", "findPreviousHeading", "findPreviousLink",
+    "findPreviousButton", "findPreviousControl",
+    "next", "previous", "act", "interact", "stopInteracting",
+    "jumpToTop", "jumpToBottom", "refreshPage", "goBack",
+    "finish_audit", "type_text"
+  ];
+
+  const lastLines = cleanOutput.split("\n").slice(-5).join(" ").toLowerCase();
+  for (const cmd of commands) {
+    if (lastLines.includes(cmd.toLowerCase())) {
+      return cmd;
+    }
+  }
+
+  return "next"; // Safe default if nothing parsed
+}
+
+// =============================================================================
 // Goal Section Builders (internal helpers)
 // =============================================================================
 

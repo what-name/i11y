@@ -7,7 +7,7 @@
 
 import "dotenv/config";
 import { voiceOverTest as test } from "@guidepup/playwright";
-import OpenAI from "openai";
+import Cerebras from "@cerebras/cerebras_cloud_sdk";
 import {
   createEvidencePath,
   ensureEvidenceDir,
@@ -22,6 +22,8 @@ import {
   buildSystemPrompt,
   buildUserMessage,
   detectStuckPattern,
+  parseDecision,
+  EXECUTOR_SYSTEM_PROMPT,
   type AuditGoal,
   type AuditMode
 } from "./lib/prompts.js";
@@ -36,7 +38,7 @@ const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const TASK = process.env.TASK || "";
 const SITE_CONTEXT = process.env.SITE_CONTEXT || "";
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
-const MODEL_ID = process.env.MODEL_ID || "grok-4-1-fast-non-reasoning";
+const MODEL_ID = process.env.MODEL_ID || "qwen-3-235b-a22b-instruct-2507";
 
 // Validation and goal resolution for defense mode
 // Defense mode REQUIRES a task and always uses "checkout" goal (task completion, not exploration)
@@ -182,11 +184,8 @@ test.describe("Accessibility Audit", () => {
     console.log(`📁 Evidence: ${evidencePath}`);
     console.log(`${"=".repeat(60)}\n`);
 
-    // Initialize xAI/Grok LLM client (OpenAI-compatible API)
-    const client = new OpenAI({
-      apiKey: process.env.XAI_API_KEY,
-      baseURL: "https://api.x.ai/v1",
-    });
+    // Initialize Cerebras LLM client
+    const client = new Cerebras({ apiKey: process.env.CEREBRAS_API_KEY });
 
     // Initialize audit state
     const auditState: AuditState = {
@@ -397,8 +396,8 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
       );
       messages.push({ role: "user", content: userMessage });
 
-      // E. SINGLE LLM CALL - Grok reasons internally then calls one tool
-      console.log(`🧠 Reasoning + deciding...`);
+      // E. THINKING STEP - Main LLM call, no tools, outputs DECISION
+      console.log(`🧠 Thinking...`);
 
       // Detect stuck patterns from precise memory
       const rawStuckWarning = detectStuckPattern(preciseMemory.getAll());
@@ -415,7 +414,7 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
       // Combine stuck warning with accumulated context
       const stuckWarning = [contextSummary, rawStuckWarning].filter(Boolean).join("\n\n") || null;
 
-      // Build messages for single-step Grok call
+      // Build system prompt (unchanged)
       const systemPrompt = buildSystemPrompt(AUDIT_MODE, AUDIT_GOAL, TASK, SITE_CONTEXT);
 
       // Save actual system prompt to conversation log on first step
@@ -423,6 +422,7 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
         messages[0].content = systemPrompt;
       }
 
+      // Build user prompt and modify ending to ask for DECISION instead of tool call
       const userPrompt = buildUserMessage(
         heard,
         TASK,
@@ -432,9 +432,25 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
         stuckWarning
       );
 
-      const llmMessages = [
+      // Replace the tool-calling instruction with DECISION instruction
+      const thinkingUserPrompt = userPrompt.replace(
+        "After reasoning through these questions, call exactly ONE tool to execute your decision.",
+        `After reasoning through these questions, state your decision.
+
+End with exactly:
+DECISION: [action]
+
+Examples:
+  DECISION: findNextHeading
+  DECISION: act
+  DECISION: press key=Tab
+  DECISION: type_text text="search term"
+  DECISION: finish_audit goal_achieved=true`
+      );
+
+      const thinkingMessages = [
         { role: "system" as const, content: systemPrompt },
-        { role: "user" as const, content: userPrompt }
+        { role: "user" as const, content: thinkingUserPrompt }
       ];
 
       // Write full context to file for debugging (overwrites on each step)
@@ -442,64 +458,47 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
       await fs.writeFile(fullContextPath, JSON.stringify({
         step,
         timestamp: new Date().toISOString(),
-        messages: llmMessages
+        messages: thinkingMessages
       }, null, 2));
 
       // Log raw message object on first step
       if (step === 1) {
-        console.log("RAW LLM MESSAGES:", JSON.stringify(llmMessages, null, 2));
+        console.log("RAW THINKING MESSAGES:", JSON.stringify(thinkingMessages, null, 2));
       }
 
-      let thinkingRaw = "";  // Will capture reasoning if Grok returns it
-      let response: LLMMessage;
+      let thinkingRaw = "";
+      let decision = "next"; // Safe default
       const llmStartTime = Date.now();
 
       try {
-        const completion = await client.chat.completions.create({
+        // THINKING CALL - no tools, model outputs text with DECISION
+        const thinkingCompletion: any = await client.chat.completions.create({
           model: MODEL_ID,
-          messages: llmMessages,
-          tools: TOOLS as any,
-          tool_choice: "auto",  // Let model decide when to call tools
+          messages: thinkingMessages as any,
           temperature: 0.7,
+          max_tokens: 800,
+          // NO tools - model outputs text with DECISION: X
         });
 
-        response = completion.choices[0].message as LLMMessage;
+        thinkingRaw = thinkingCompletion.choices[0].message.content || "";
 
-        // DEBUG: Log full response structure on first step to find reasoning field
-        if (step === 1) {
-          console.log("=== FULL API RESPONSE STRUCTURE ===");
-          console.log(JSON.stringify(completion.choices[0], null, 2));
-          console.log("=== END RESPONSE ===");
-        }
+        // Log full thinking output
+        console.log(`   💭 Thinking:`);
+        console.log(thinkingRaw);
 
-        // Capture reasoning - try multiple possible field locations
-        thinkingRaw = response.content
-          || (response as any).reasoning_content
-          || (response as any).reasoning
-          || "";
-
-        // Log reasoning if present
-        if (thinkingRaw) {
-          console.log(`   💭 Reasoning:`);
-          console.log(thinkingRaw);
-        }
-
-        // Log the tool call decision
-        if (response.tool_calls && response.tool_calls.length > 0) {
-          const toolCall = response.tool_calls[0];
-          console.log(`   🎯 Tool: ${toolCall.function.name}(${toolCall.function.arguments})`);
-        }
+        // Parse decision from thinking output
+        decision = parseDecision(thinkingRaw);
+        console.log(`   🎯 Decision: ${decision}`);
 
         // Reset error counter on success
         consecutiveLLMErrors = 0;
       } catch (error: any) {
         consecutiveLLMErrors++;
-        console.error(`   ❌ LLM error (${consecutiveLLMErrors}/${MAX_LLM_ERRORS}): ${error.message}`);
+        console.error(`   ⚠️ Thinking error (${consecutiveLLMErrors}/${MAX_LLM_ERRORS}): ${error.message}`);
 
         // Check if we should give up
         if (consecutiveLLMErrors >= MAX_LLM_ERRORS) {
           console.error(`\n🛑 Too many consecutive LLM errors. Stopping audit.`);
-          console.error(`   This is likely xAI API instability, not your API key.`);
           auditState.issuesReported.push({
             type: "system_error",
             severity: "critical",
@@ -512,33 +511,50 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
           break;
         }
 
-        // Retry with delay - xAI often recovers after a moment
+        // Retry with delay
         console.log(`   ⏳ Waiting ${LLM_RETRY_DELAY_MS}ms before retry...`);
         await new Promise(r => setTimeout(r, LLM_RETRY_DELAY_MS));
+        thinkingRaw = "Thinking step failed - using fallback";
+        decision = "next";
+      }
 
-        // Fallback navigation while we retry
+      // F. EXECUTOR STEP - Minimal context, has tools, executes the decision
+      console.log(`🤖 Executing: ${decision}`);
+
+      const executorMessages = [
+        { role: "system" as const, content: EXECUTOR_SYSTEM_PROMPT },
+        { role: "user" as const, content: `Execute: ${decision}\n\nContext from thinking:\n${thinkingRaw}` }
+      ];
+
+      let response: LLMMessage;
+      try {
+        const executorCompletion: any = await client.chat.completions.create({
+          model: MODEL_ID,
+          messages: executorMessages as any,
+          tools: TOOLS as any,
+          tool_choice: "required",  // MUST call a tool
+          temperature: 0.1,  // Low - just execute, don't be creative
+        });
+        response = executorCompletion.choices[0].message as LLMMessage;
+
+        // Log the tool call
+        if (response.tool_calls && response.tool_calls.length > 0) {
+          const toolCall = response.tool_calls[0];
+          console.log(`   🎯 Tool: ${toolCall.function.name}(${toolCall.function.arguments})`);
+        }
+      } catch (error: any) {
+        console.error(`   ❌ Executor error: ${error.message}`);
+        // Fallback: construct a simple navigate response based on the decision
         response = {
           role: "assistant",
           tool_calls: [{
             id: "fallback",
-            function: { name: "navigate", arguments: JSON.stringify({ command: "next" }) }
+            function: { name: "navigate", arguments: JSON.stringify({ command: decision.split(" ")[0] || "next" }) }
           }]
         };
       }
 
       const llmTime = Date.now() - llmStartTime;
-
-      // If model reasoned but didn't call a tool, use fallback
-      if (!response.tool_calls || response.tool_calls.length === 0) {
-        console.log(`   ⚠️ No tool call - model only output text. Using fallback.`);
-        if (thinkingRaw) {
-          console.log(`   💭 Model said: ${thinkingRaw.slice(0, 200)}...`);
-        }
-        response.tool_calls = [{
-          id: "fallback-no-tool",
-          function: { name: "navigate", arguments: JSON.stringify({ command: "next" }) }
-        }];
-      }
 
       // G. EXECUTE TOOL CALLS
       const actionStartTime = Date.now();
