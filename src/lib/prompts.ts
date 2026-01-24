@@ -207,6 +207,12 @@ Accessibility overlays (accessiBe, UserWay, AudioEye) announce themselves with p
 
 The underlying principle: these widgets appear near the top of pages and have their own focus traps. Your shopping goal lies past them. Escape key often dismisses popups. Heading or link navigation often jumps past these overlay elements. Recognize these by their purpose (help, chat, subscribe, consent) rather than memorizing specific keywords.
 
+## Skip Links
+
+Websites often have a "Skip to content" or "Skip to main content" link near the top of the page. This is an accessibility feature designed specifically for screen reader users - clicking it jumps you directly to the main content area, bypassing navigation menus and headers entirely.
+
+When you hear "Skip to content" or similar while stuck in header navigation, click it with act. This is faster than navigating through dozens of header links. Skip links exist specifically to help you get where you need to go quickly.
+
 ## Locale and Region
 Sites may show locale or region selectors based on IP geolocation. Skip locale popups and stay on the target region version of the site.
 
@@ -809,6 +815,72 @@ export function formatStateMessage(
 // Memory Formatting (internal)
 // =============================================================================
 
+/**
+ * Capitalize first letter of a string
+ */
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/**
+ * Clean VoiceOver announcement text for memory display
+ * Strips tutorial instructions, formats context expressions, simplifies headings
+ */
+function cleanVoiceOverText(raw: string): string {
+  let cleaned = raw;
+
+  // 1. Handle silence - return early
+  if (cleaned.includes("[No speech detected]") || cleaned.includes("[No change]")) {
+    return "[Silence]";
+  }
+
+  // 2. Strip Apple Private Use Area unicode symbols (box icons that tokenize poorly)
+  cleaned = cleaned.replace(/[\uF8FF\uE000-\uE0FF]/g, "");
+
+  // 3. Strip tutorial instructions (VoiceOver hints about how to interact)
+  const tutorialPatterns = [
+    /To click this (?:button|link), press Control-Option-Space\.?\s*/gi,
+    /To exit this (?:group|web area|dialog), press Control-Option-Shift-Up Arrow\.?\s*/gi,
+    /To enter the web area, press Control-Option-Shift-Down Arrow\.?\s*/gi,
+    /To interact with this (?:element|group), press Control-Option-Shift-Down\.?\s*/gi,
+    /To enter text in this field, type\.?\s*/gi,
+    /To begin interacting with (?:this|the contents of this) [^,]+, press Control-Option-Shift-Down Arrow\.?\s*/gi,
+    /To display a list of options, press Control-Option-Space\.?\s*/gi,
+    /You are currently on [^.]+\.\s*/gi, // "You are currently on a button." - handled separately below
+  ];
+
+  for (const pattern of tutorialPatterns) {
+    cleaned = cleaned.replace(pattern, "");
+  }
+
+  // 4. Format context expressions
+  // "You are currently on a button, inside of a web dialog" → "[Button] (in dialog)"
+  const contextMatch = cleaned.match(/You are currently on an? ([^,\.]+?)(?:,\s*inside of (?:a |an )?([^\.]+))?\.?\s*/i);
+  if (contextMatch) {
+    const elementType = contextMatch[1].trim();
+    const container = contextMatch[2]?.trim();
+
+    // Remove the matched text
+    cleaned = cleaned.replace(/You are currently on an? [^\.]+\.?\s*/i, "");
+
+    // Append formatted context at end
+    if (container) {
+      cleaned = cleaned.trim() + ` [${capitalize(elementType)}] (in ${container})`;
+    } else {
+      cleaned = cleaned.trim() + ` [${capitalize(elementType)}]`;
+    }
+  }
+
+  // 5. Simplify heading levels
+  cleaned = cleaned.replace(/heading level (\d)/gi, "H$1:");
+
+  // 6. Cleanup whitespace
+  cleaned = cleaned.replace(/\s+/g, " ").trim();
+  cleaned = cleaned.replace(/\.{2,}/g, "."); // Collapse multiple periods
+
+  return cleaned || "[Empty]";
+}
+
 function formatMemory(memory: MemoryEntry[]): string {
   if (memory.length === 0) {
     return `This is your first action - no history yet.
@@ -816,10 +888,46 @@ function formatMemory(memory: MemoryEntry[]): string {
 Note: The first announcement may include test harness artifacts like "Playwright" or "about:blank window" - ignore these. Focus on "[Site name] web content" which indicates the page has loaded and you're in the web content area.`;
   }
 
-  // NO TRUNCATION - agent needs full context to understand field types, labels, etc.
+  // Format: STEP. command → [Tag] cleaned_result
+  // - Extract command from navigate(cmd) [keycombo] format
+  // - Clean VoiceOver announcement (strip tutorial text, format context)
+  // - Add page transition tags when appropriate
   return memory.map(m => {
-    const status = m.changed ? "" : " (no change)"; // <--FIXME when does "no change" happen? feel like this is brittle. is this solid?
-    return `${m.step}. ${m.action}${status} -> "${m.heard}"`;
+    // Extract command from action string (remove navigate() wrapper and key combos)
+    // "navigate(findNextHeading) [VO+Command+H]" → "findNextHeading"
+    // "navigate(press, key="Tab") [Tab]" → "press key=Tab"
+    // "type_text("search")" → "type_text("search")"
+    const cmdMatch = m.action.match(/navigate\(([^)]+)\)/);
+    let command = cmdMatch ? cmdMatch[1] : m.action;
+
+    // Clean up "press, key=" format to be more readable
+    command = command.replace(/, key="([^"]+)"/, ' key=$1');
+
+    // Clean the announcement
+    let cleanedHeard = cleanVoiceOverText(m.heard);
+
+    // Detect page transitions and add appropriate tags
+    // Use (act) not just 'act' to avoid matching 'interact'
+    const resultHasWebContent = m.heard.toLowerCase().includes('web content');
+    let pageTag = '';
+
+    if (resultHasWebContent) {
+      if (m.action.includes('(goBack)')) {
+        pageTag = '[Back] ';
+      } else if (m.action.includes('(refreshPage)')) {
+        pageTag = '[Refresh] ';
+      } else if (m.action.includes('(act)') || m.action.includes('key="Enter"')) {
+        pageTag = '[New Page] ';
+      }
+      // interact, next, previous, stopInteracting = no tag (same page)
+
+      // Strip "web content" from output when we're adding a page tag (redundant)
+      if (pageTag) {
+        cleanedHeard = cleanedHeard.replace(/\s*-?\s*web content\.?/gi, '').trim();
+      }
+    }
+
+    return `${m.step}. ${command} → ${pageTag}${cleanedHeard}`;
   }).join("\n");
 }
 

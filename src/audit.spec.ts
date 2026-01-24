@@ -278,6 +278,11 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
     const MAX_LLM_ERRORS = 5;
     const LLM_RETRY_DELAY_MS = 2000;
 
+    // Pending action for deferred memory creation (fixes off-by-one bug)
+    // We store the action at step N, then create the memory entry at step N+1
+    // when we know the RESULT of the action (the VoiceOver announcement after it)
+    let pendingAction: { step: number; action: string } | null = null;
+
     console.log(`\n🔄 Starting agent loop...\n`);
 
     for (let step = 1; step <= MAX_STEPS && !finished; step++) {
@@ -316,7 +321,16 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
         return !noise.some(n => p.includes(n));
       });
       const currentPhrases = filteredPhrases.join(" | ");
-      
+
+      // Process pending action from previous step - NOW we know its result
+      // This fixes the off-by-one bug where memory stored INPUT instead of OUTPUT
+      if (pendingAction) {
+        preciseMemory.add(
+          { step: pendingAction.step, action: pendingAction.action, heard: currentPhrases },
+          auditState.previousAnnouncement
+        );
+      }
+
       // Helper for focus info used in actionable messages
       const getFocusInfo = () => itemText 
         ? `Focus is currently on: "${itemText}".`
@@ -707,11 +721,8 @@ Examples:
         thinking: thinkingRaw || response.reasoning || undefined,
       });
 
-      // Update precise memory for next thinking step
-      preciseMemory.add(
-        { step, action: actionLog, heard },
-        auditState.previousAnnouncement
-      );
+      // Store action for deferred memory creation - we'll record the result next step
+      pendingAction = { step, action: actionLog };
 
       // Update accumulated context (mental model building)
       updateAccumulatedContext(accumulatedContext, heard, actionLog);
