@@ -204,19 +204,60 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
 
     let redundantLinksHtml = '';
     if (hasRedundantLinks) {
+      const patterns = lawsuitRelevant.redundantLinksByPattern || {};
+      const totalCount = lawsuitRelevant.redundantLinks.length;
+
+      // Pattern summary
+      let patternRows = '';
+      if (patterns.image_text > 0) {
+        patternRows += `<tr><td>Image + Text</td><td class="center">${patterns.image_text}</td><td>Product image followed by product name</td></tr>`;
+      }
+      if (patterns.text_text > 0) {
+        patternRows += `<tr><td>Text + Text</td><td class="center">${patterns.text_text}</td><td>Two text links (often navigation)</td></tr>`;
+      }
+      if (patterns.image_image > 0) {
+        patternRows += `<tr><td>Image + Image</td><td class="center">${patterns.image_image}</td><td>Two consecutive image links</td></tr>`;
+      }
+      if (patterns.other > 0) {
+        patternRows += `<tr><td>Other</td><td class="center">${patterns.other}</td><td>Other combinations</td></tr>`;
+      }
+
+      // Instance table
       let rows = '';
-      lawsuitRelevant.redundantLinks.slice(0, 15).forEach(rl => {
+      lawsuitRelevant.redundantLinks.slice(0, 12).forEach(rl => {
         const pagePath = (() => { try { return new URL(rl.pageUrl).pathname; } catch { return rl.pageUrl; } })();
         const targetPath = (() => { try { return new URL(rl.href).pathname; } catch { return rl.href; } })();
-        rows += `<tr><td><code>${escapeHtml(pagePath)}</code></td><td><code>${escapeHtml(targetPath.slice(0, 40))}</code></td><td>"${escapeHtml(rl.first)}" → "${escapeHtml(rl.second)}"</td></tr>`;
+        rows += `<tr><td><code>${escapeHtml(targetPath.slice(0, 30))}</code></td><td>${escapeHtml(rl.first)}</td><td>${escapeHtml(rl.second)}</td><td><code>${escapeHtml(pagePath)}</code></td></tr>`;
       });
-      const moreCount = lawsuitRelevant.redundantLinks.length > 15 ? lawsuitRelevant.redundantLinks.length - 15 : 0;
+      const moreCount = lawsuitRelevant.redundantLinks.length > 12 ? lawsuitRelevant.redundantLinks.length - 12 : 0;
+
       redundantLinksHtml = `
         <div class="lawsuit-subsection">
-          <h3>Redundant Adjacent Links</h3>
-          <p>Consecutive links pointing to the same destination (e.g., image + text). Screen readers announce these as separate links, creating confusion.</p>
+          <h3>Redundant Adjacent Links (${totalCount} instances)</h3>
+          <p><strong>The Problem:</strong> Two separate links in a row go to the same URL. Screen readers announce them as separate links, confusing users.</p>
+
+          <div class="example-box">
+            <p><strong>What VoiceOver announces:</strong></p>
+            <ol style="margin: 8px 0 8px 20px; font-size: 9pt;">
+              <li>"Link, image" — first link (product photo)</li>
+              <li>"Link, Product Name" — second link (product title)</li>
+            </ol>
+            <p style="font-size: 9pt; color: #64748b;">User hears two links but doesn't know they go to the same page.</p>
+          </div>
+
+          <p style="margin-top: 12px;"><strong>The Fix:</strong> Wrap both elements in a single <code>&lt;a&gt;</code> tag.</p>
+
+          ${patternRows ? `
+          <p style="margin-top: 15px;"><strong>Pattern Breakdown:</strong></p>
+          <table class="data-table" style="margin-bottom: 15px;">
+            <thead><tr><th>Pattern</th><th>Count</th><th>Description</th></tr></thead>
+            <tbody>${patternRows}</tbody>
+          </table>
+          ` : ''}
+
+          <p><strong>Instances Found:</strong></p>
           <table class="data-table">
-            <thead><tr><th>Page</th><th>Target</th><th>Adjacent Links</th></tr></thead>
+            <thead><tr><th>Destination</th><th>Link 1</th><th>Link 2</th><th>Page</th></tr></thead>
             <tbody>${rows}</tbody>
           </table>
           ${moreCount > 0 ? `<p class="note">+ ${moreCount} more instances</p>` : ''}
@@ -726,6 +767,14 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
     .lawsuit-subsection p {
       font-size: 9pt;
       margin-bottom: 10px;
+    }
+
+    .example-box {
+      background: #f8fafc;
+      border-left: 3px solid #0ea5e9;
+      padding: 10px 12px;
+      margin: 10px 0;
+      font-size: 9pt;
     }
     
     .methodology {

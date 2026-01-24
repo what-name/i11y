@@ -17,10 +17,10 @@
     "wcagViolations": "WCAG 2.1 AA Verstöße",
     "bestPractices": "Best-Practice-Empfehlungen",
     "noViolations": "Keine WCAG 2.1 AA Verstöße gefunden. Diese Website besteht die automatisierten Barrierefreiheitsprüfungen.",
-    "violationsFound": "{count} Arten von WCAG-Verstößen gefunden. Diese müssen für die Einhaltung des EU-Barrierefreiheitsgesetzes behoben werden.",
+    "violationsFound": "{count} Arten von WCAG-Verstößen gefunden. Diese müssen für die Barrierefreiheits-Compliance behoben werden.",
     "violationsSection": {
       "title": "WCAG 2.1 AA Verstöße (Muss behoben werden)",
-      "intro": "Diese Probleme verstoßen gegen die Web Content Accessibility Guidelines und können Ihr Unternehmen rechtlichen Risiken gemäß dem European Accessibility Act (EAA) aussetzen.",
+      "intro": "Diese Probleme verstoßen gegen die Web Content Accessibility Guidelines und können Ihr Unternehmen rechtlichen Risiken aussetzen.",
       "whatsWrong": "Problem",
       "whyItMatters": "Warum es wichtig ist",
       "details": "Details",
@@ -98,7 +98,7 @@
         "Dynamische Inhalte, die nach dem ersten Seitenaufruf geladen werden, wurden möglicherweise nicht erfasst"
       ],
       "standardsLabel": "Standards",
-      "standards": "WCAG 2.1 Level AA (erforderlich für die Einhaltung des EU-Barrierefreiheitsgesetzes)"
+      "standards": "WCAG 2.1 Level AA"
     },
     "footer": "Erstellt von i11y Accessibility Auditor"
   },

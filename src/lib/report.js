@@ -51,10 +51,16 @@ function aggregatePageTitles(results) {
 /**
  * Find redundant adjacent links (image + text linking to same URL)
  * @param {Array} results - Array of scan results from crawler
- * @returns {Array<{url: string, href: string, first: string, second: string}>}
+ * @returns {object} {issues: Array, byPattern: object}
  */
 function aggregateRedundantLinks(results) {
   const issues = [];
+  const byPattern = {
+    image_text: 0,  // Most common: image link followed by text link
+    text_text: 0,   // Two text links (e.g., nav menus)
+    image_image: 0, // Two image links
+    other: 0        // Other combinations
+  };
 
   for (const r of results) {
     if (r.status !== 'scanned' || !r.links) continue;
@@ -65,20 +71,59 @@ function aggregateRedundantLinks(results) {
 
       // Check if consecutive links go to same URL
       if (current.href === next.href) {
-        const firstLabel = current.text || current.ariaLabel || (current.hasImage ? '[image]' : '[empty]');
-        const secondLabel = next.text || next.ariaLabel || (next.hasImage ? '[image]' : '[empty]');
+        // Determine pattern type
+        const firstIsImage = current.hasImage && !current.text?.trim();
+        const secondIsImage = next.hasImage && !next.text?.trim();
+        const firstIsText = !!current.text?.trim() || !!current.ariaLabel;
+        const secondIsText = !!next.text?.trim() || !!next.ariaLabel;
+
+        let pattern = 'other';
+        if (firstIsImage && secondIsText) {
+          pattern = 'image_text';
+        } else if (firstIsText && secondIsText) {
+          pattern = 'text_text';
+        } else if (firstIsImage && secondIsImage) {
+          pattern = 'image_image';
+        }
+        byPattern[pattern]++;
+
+        // Clean up labels for display
+        const cleanLabel = (text) => {
+          if (!text) return null;
+          const trimmed = text.trim();
+          // Detect raw image HTML/URLs that shouldn't be shown
+          if (trimmed.startsWith('<img') || trimmed.startsWith('//') ||
+              trimmed.startsWith('http') || /^\s*</.test(trimmed)) {
+            return null;
+          }
+          // Clean up excessive whitespace
+          return trimmed.replace(/\s+/g, ' ').slice(0, 50);
+        };
+
+        let firstLabel, secondLabel;
+        if (firstIsImage) {
+          firstLabel = '[image]';
+        } else {
+          firstLabel = cleanLabel(current.text) || cleanLabel(current.ariaLabel) || '[empty]';
+        }
+        if (secondIsImage) {
+          secondLabel = '[image]';
+        } else {
+          secondLabel = cleanLabel(next.text) || cleanLabel(next.ariaLabel) || '[empty]';
+        }
 
         issues.push({
           pageUrl: r.url,
           href: current.href,
-          first: firstLabel.slice(0, 50),
-          second: secondLabel.slice(0, 50)
+          first: firstLabel,
+          second: secondLabel,
+          pattern
         });
       }
     }
   }
 
-  return issues;
+  return { issues, byPattern };
 }
 
 /**
@@ -241,7 +286,7 @@ function extractWcagCriteria(tags) {
 function generateJsonReport({ target, config, results, stats, duration, brokenLinks = [] }) {
   const agg = aggregateResults(results);
   const duplicateTitles = aggregatePageTitles(results);
-  const redundantLinks = aggregateRedundantLinks(results);
+  const redundantLinksData = aggregateRedundantLinks(results);
 
   return {
     meta: {
@@ -288,7 +333,8 @@ function generateJsonReport({ target, config, results, stats, duration, brokenLi
     })),
     lawsuitRelevant: {
       duplicateTitles,
-      redundantLinks,
+      redundantLinks: redundantLinksData.issues,
+      redundantLinksByPattern: redundantLinksData.byPattern,
       brokenLinks: brokenLinks.broken || brokenLinks.filter?.(b => !b.ok) || [],
       rateLimitedLinks: brokenLinks.rateLimited || []
     },
@@ -638,13 +684,57 @@ Multiple pages share identical titles, making it difficult for screen reader use
 
     // Redundant Adjacent Links
     if (hasRedundantLinks) {
+      const patterns = lawsuitRelevant.redundantLinksByPattern || {};
+      const totalCount = lawsuitRelevant.redundantLinks.length;
+
       md += `### Redundant Adjacent Links
 
-Consecutive links pointing to the same destination (e.g., image + text). Screen readers announce these as separate links, creating confusion.
+**${totalCount} instances found.** This is commonly cited in ADA lawsuits (e.g., *Robles v. Domino's Pizza*).
 
-| Page | Target | Adjacent Links |
-|------|--------|----------------|
+**The Problem:** Two separate \`<a>\` links in a row go to the same URL. Screen reader users hear two separate link announcements and don't know they lead to the same place.
+
+**Example of what VoiceOver announces:**
+\`\`\`
+1. "Link, image"         ← first <a> (product image, no alt text)
+2. "Link, Product Name"  ← second <a> (product title)
+\`\`\`
+The user hears two links but doesn't know they go to the same product page.
+
+**The Fix:** Wrap both elements in a single \`<a>\` tag:
+\`\`\`html
+<a href="/product/123">
+  <img src="product.jpg" alt="">
+  Product Name
+</a>
+\`\`\`
+
 `;
+
+      // Pattern breakdown if available
+      if (patterns.image_text || patterns.text_text) {
+        md += `**Pattern Breakdown:**\n\n`;
+        md += `| Pattern | Count | Description |\n`;
+        md += `|---------|-------|-------------|\n`;
+        if (patterns.image_text > 0) {
+          md += `| Image + Text | ${patterns.image_text} | Product image followed by product name |\n`;
+        }
+        if (patterns.text_text > 0) {
+          md += `| Text + Text | ${patterns.text_text} | Two text links (often in navigation) |\n`;
+        }
+        if (patterns.image_image > 0) {
+          md += `| Image + Image | ${patterns.image_image} | Two consecutive image links |\n`;
+        }
+        if (patterns.other > 0) {
+          md += `| Other | ${patterns.other} | Other combinations |\n`;
+        }
+        md += `\n`;
+      }
+
+      // Show instances grouped by destination
+      md += `**Instances Found:**\n\n`;
+      md += `| Destination | Link 1 | Link 2 | Page |\n`;
+      md += `|-------------|--------|--------|------|\n`;
+
       for (const rl of lawsuitRelevant.redundantLinks.slice(0, 15)) {
         const pagePath = (() => {
           try {
@@ -660,7 +750,7 @@ Consecutive links pointing to the same destination (e.g., image + text). Screen 
             return rl.href;
           }
         })();
-        md += `| \`${formatMdTableCell(pagePath)}\` | \`${formatMdTableCell(targetPath.slice(0, 40))}\` | "${formatMdTableCell(rl.first)}" → "${formatMdTableCell(rl.second)}" |\n`;
+        md += `| \`${formatMdTableCell(targetPath.slice(0, 35))}\` | ${formatMdTableCell(rl.first)} | ${formatMdTableCell(rl.second)} | \`${formatMdTableCell(pagePath)}\` |\n`;
       }
       if (lawsuitRelevant.redundantLinks.length > 15) {
         md += `\n*+ ${lawsuitRelevant.redundantLinks.length - 15} more instances*\n`;
