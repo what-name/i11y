@@ -208,6 +208,51 @@ Full-screen recording (with VoiceOver cursor + KeyShow overlay) requires Screen 
 
 Without this permission, ffmpeg will fail with "Input/output error".
 
+### How Screen Recording Works
+
+The screen recorder (`src/lib/screenRecorder.ts`) captures full-screen video during audits for legal evidence.
+
+**Architecture:**
+1. **Capture:** Uses macOS built-in `screencapture -v -C` command (not ffmpeg directly)
+   - Works reliably via SSH (unlike ffmpeg which has permission issues)
+   - Captures cursor movement (`-C` flag)
+   - Outputs raw `.mov` file (uncompressed, large)
+
+2. **Compression:** Post-processes with ffmpeg after recording stops
+   - Scale to 1920px width (1080p)
+   - 24fps, CRF 16 (near-lossless quality)
+   - Typically 90%+ size reduction (e.g., 126MB → 13MB)
+
+**Cleanup flow when audit ends:**
+1. Send SIGINT to screencapture (graceful stop)
+2. Wait up to 10s for graceful exit
+3. If no exit, send SIGKILL
+4. Run ffmpeg compression (up to 90s timeout)
+5. Delete raw file, keep compressed `.mp4`
+6. 20s final fallback prevents infinite hangs
+
+**Known Issues:**
+
+For **long recordings** (5+ minutes, 100+ MB raw files):
+- screencapture may take longer to finalize the video after SIGINT
+- The 10s timeout may fire, triggering SIGKILL
+- Sometimes SIGKILL fails because process is already exiting (race condition)
+- In this case, the raw `.mov` file is kept instead of compressed `.mp4`
+
+**Symptoms of this issue:**
+- Evidence folder contains `screen_recording_raw.mov` instead of `screen_recording.mp4`
+- Large file size (50-150MB instead of 5-15MB)
+- Log shows: "screencapture didn't exit gracefully" and "SIGKILL sent, result: false"
+
+**Manual fix:** Compress the raw file yourself:
+```bash
+ffmpeg -y -i evidence/<folder>/screen_recording_raw.mov \
+  -vf "scale=1920:-2" -r 24 -c:v libx264 -preset fast -crf 16 \
+  -pix_fmt yuv420p -an evidence/<folder>/screen_recording.mp4
+```
+
+This is not a critical failure - the video evidence is captured, just not compressed.
+
 ### Removal
 
 ```bash

@@ -1,15 +1,18 @@
 /**
  * Screen Recorder for macOS
  *
- * Uses ffmpeg to capture full screen including VoiceOver cursor and KeyShow overlay.
- * Falls back to Playwright video if ffmpeg is unavailable or lacks permissions.
+ * Uses macOS built-in `screencapture` command for reliable screen recording,
+ * then compresses with ffmpeg for smaller file sizes.
  *
- * IMPORTANT: macOS requires Screen Recording permission for ffmpeg.
- * Grant permission in: System Settings → Privacy & Security → Screen Recording → Terminal
+ * Why this approach?
+ * - screencapture works via SSH without permission issues
+ * - ffmpeg provides excellent compression
+ * - Combined: reliable capture + small files
  */
 
-import { spawn, ChildProcess } from "child_process";
+import { spawn, ChildProcess, execSync } from "child_process";
 import fs from "fs/promises";
+import * as fsSync from "fs";
 import path from "path";
 
 export interface ScreenRecorder {
@@ -30,148 +33,229 @@ export function createScreenRecorder(evidencePath: string): ScreenRecorder {
 }
 
 /**
- * macOS screen recorder using ffmpeg + avfoundation
+ * Find ffmpeg path on the system
+ */
+function findFfmpeg(): string | null {
+  const paths = [
+    "/opt/homebrew/bin/ffmpeg",  // Apple Silicon
+    "/usr/local/bin/ffmpeg",      // Intel Mac / Homebrew
+    "/usr/bin/ffmpeg",            // System
+  ];
+
+  for (const p of paths) {
+    try {
+      fsSync.accessSync(p);
+      return p;
+    } catch {
+      continue;
+    }
+  }
+  return null;
+}
+
+/**
+ * Compress a video file using ffmpeg
+ * Returns the path to the compressed file, or null if compression failed
+ */
+async function compressVideo(
+  inputPath: string,
+  outputPath: string,
+  ffmpegPath: string
+): Promise<boolean> {
+  return new Promise((resolve) => {
+    // Compression settings optimized for screen recordings:
+    // - Scale to 1920px width (1080p, good text readability)
+    // - 24fps (smooth playback)
+    // - CRF 20 (high quality)
+    // - fast preset (good balance of speed and quality)
+    const proc = spawn(ffmpegPath, [
+      "-y",                        // Overwrite output
+      "-i", inputPath,             // Input file
+      "-vf", "scale=1920:-2",      // Scale to 1080p width, maintain aspect
+      "-r", "24",                  // 24fps output
+      "-c:v", "libx264",           // H.264 codec
+      "-preset", "fast",           // Good balance of speed and quality
+      "-crf", "16",                // Quality (lower = better, 16 is near-lossless)
+      "-pix_fmt", "yuv420p",       // Compatibility
+      "-an",                       // No audio
+      outputPath
+    ], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+
+    let stderr = "";
+    proc.stderr?.on("data", (data) => {
+      stderr += data.toString();
+    });
+
+    proc.on("error", () => resolve(false));
+    proc.on("exit", (code) => {
+      resolve(code === 0);
+    });
+
+    // Timeout after 90 seconds (large files can take a while)
+    setTimeout(() => {
+      if (!proc.killed) {
+        console.log("   ⚠️ ffmpeg compression timed out after 90s");
+        proc.kill("SIGKILL");
+        resolve(false);
+      }
+    }, 90000);
+  });
+}
+
+/**
+ * macOS screen recorder using built-in screencapture command
+ * with ffmpeg post-processing for compression
  */
 class MacOSScreenRecorder implements ScreenRecorder {
   private evidencePath: string;
-  private ffmpegProcess: ChildProcess | null = null;
-  private outputPath: string;
-  private ffmpegPath: string;
+  private process: ChildProcess | null = null;
+  private rawPath: string;      // Original .mov from screencapture
+  private outputPath: string;   // Final compressed .mp4
   private recordingStarted: boolean = false;
 
   constructor(evidencePath: string) {
     this.evidencePath = evidencePath;
+    this.rawPath = path.join(evidencePath, "screen_recording_raw.mov");
     this.outputPath = path.join(evidencePath, "screen_recording.mp4");
-    // Try common ffmpeg locations
-    this.ffmpegPath = process.env.FFMPEG_PATH || "/opt/homebrew/bin/ffmpeg";
   }
 
   async start(): Promise<void> {
-    // Check if ffmpeg exists
-    try {
-      await fs.access(this.ffmpegPath);
-    } catch {
-      // Try /usr/local/bin (Intel Mac)
-      this.ffmpegPath = "/usr/local/bin/ffmpeg";
-      try {
-        await fs.access(this.ffmpegPath);
-      } catch {
-        console.log("   ⚠️ ffmpeg not found, screen recording disabled");
-        console.log("      Install with: brew install ffmpeg");
-        return;
-      }
-    }
-
     // Ensure evidence directory exists
     await fs.mkdir(this.evidencePath, { recursive: true });
 
-    // Track stderr for error detection
-    let stderrBuffer = "";
-    let hasError = false;
-
-    // Start ffmpeg screen capture
-    this.ffmpegProcess = spawn(this.ffmpegPath, [
-      "-y",
-      "-f", "avfoundation",
-      "-capture_cursor", "1",  // Capture mouse cursor
-      "-r", "30",              // 30 fps
-      "-i", "0:none",          // Screen 0, no audio
-      "-c:v", "libx264",
-      "-preset", "ultrafast",
-      "-crf", "23",
-      "-pix_fmt", "yuv420p",
-      this.outputPath
+    // Start screencapture in video mode
+    // -v = video recording mode
+    // -C = capture cursor
+    // The recording runs until we send SIGINT (Ctrl+C)
+    this.process = spawn("/usr/sbin/screencapture", [
+      "-v",           // Video recording mode
+      "-C",           // Capture cursor
+      this.rawPath
     ], {
       stdio: ["pipe", "pipe", "pipe"],
       detached: false,
     });
 
-    // Capture stderr to detect errors
-    this.ffmpegProcess.stderr?.on("data", (data) => {
-      const msg = data.toString();
-      stderrBuffer += msg;
-
-      // Check for permission or I/O errors
-      if (msg.includes("Input/output error") || msg.includes("Error opening input")) {
-        hasError = true;
-        console.log("   ❌ Screen recording FAILED - permission denied");
-        console.log("      Grant permission: System Settings → Privacy & Security → Screen Recording → Terminal");
-      } else if (msg.includes("Error") || msg.includes("error") || msg.includes("failed")) {
-        console.log(`   [ffmpeg] ${msg.trim().slice(0, 100)}`);
-      }
+    this.process.on("error", (err) => {
+      console.log(`   ⚠️ screencapture spawn error: ${err.message}`);
+      this.process = null;
     });
 
-    this.ffmpegProcess.on("error", (err) => {
-      console.log(`   ⚠️ ffmpeg spawn error: ${err.message}`);
-      this.ffmpegProcess = null;
-    });
+    // Give screencapture time to initialize
+    await new Promise(resolve => setTimeout(resolve, 500));
 
-    this.ffmpegProcess.on("exit", (code) => {
-      if (code !== 0 && !this.recordingStarted) {
-        console.log("   ⚠️ ffmpeg exited early - recording may have failed");
-      }
-    });
-
-    // Give ffmpeg time to initialize and detect errors
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    if (hasError || !this.ffmpegProcess || this.ffmpegProcess.killed) {
-      this.ffmpegProcess = null;
-      return;
-    }
-
-    // Check if ffmpeg is actually capturing (look for frame= in stderr)
-    if (stderrBuffer.includes("frame=") || stderrBuffer.includes("Output")) {
+    if (this.process && !this.process.killed) {
       this.recordingStarted = true;
-      console.log(`   🎬 Screen recording started: ${path.basename(this.outputPath)}`);
-    } else if (stderrBuffer.includes("Input/output error")) {
-      console.log("   ⚠️ Screen recording failed - check permissions");
-      this.ffmpegProcess.kill();
-      this.ffmpegProcess = null;
+      console.log(`   🎬 Screen recording started`);
     } else {
-      // Assume it's working if no obvious errors
-      this.recordingStarted = true;
-      console.log(`   🎬 Screen recording started: ${path.basename(this.outputPath)}`);
+      console.log("   ⚠️ Screen recording failed to start");
     }
   }
 
   async stop(): Promise<string | null> {
-    if (!this.ffmpegProcess) {
+    if (!this.process) {
       return null;
     }
 
     return new Promise((resolve) => {
-      // Send 'q' to ffmpeg stdin to gracefully stop recording
-      this.ffmpegProcess!.stdin?.write("q");
-      this.ffmpegProcess!.stdin?.end();
-
-      // Set a timeout in case ffmpeg doesn't exit gracefully
-      const timeout = setTimeout(() => {
-        if (this.ffmpegProcess && !this.ffmpegProcess.killed) {
-          console.log("   ⚠️ ffmpeg didn't exit gracefully, killing...");
-          this.ffmpegProcess.kill("SIGKILL");
+      let resolved = false;
+      const safeResolve = (value: string | null) => {
+        if (!resolved) {
+          resolved = true;
+          resolve(value);
         }
-      }, 5000);
+      };
 
-      this.ffmpegProcess!.on("exit", async () => {
+      // Send SIGINT to gracefully stop recording (like Ctrl+C)
+      this.process!.kill("SIGINT");
+
+      // Set a timeout in case it doesn't exit gracefully
+      const timeout = setTimeout(() => {
+        if (this.process && !this.process.killed) {
+          console.log("   ⚠️ screencapture didn't exit gracefully after 10s, sending SIGKILL...");
+          const killed = this.process.kill("SIGKILL");
+          console.log(`   [debug] SIGKILL sent, result: ${killed}`);
+          // If SIGKILL fails, process probably already exited - wait for "exit" event
+          // The finalTimeout will handle the case where "exit" never fires
+        }
+      }, 10000);
+
+      // Final fallback: if nothing happens after 20s, just resolve with raw file
+      const finalTimeout = setTimeout(async () => {
+        console.log("   ⚠️ Screen recording cleanup timed out, checking for raw file...");
         clearTimeout(timeout);
-        this.ffmpegProcess = null;
-
-        // Verify the file exists and has content
         try {
-          const stats = await fs.stat(this.outputPath);
-          if (stats.size > 1000) {  // At least 1KB - a real video
-            const sizeMB = (stats.size / 1024 / 1024).toFixed(1);
-            console.log(`   🎬 Screen recording saved: ${path.basename(this.outputPath)} (${sizeMB}MB)`);
-            resolve(this.outputPath);
-          } else {
+          await fs.stat(this.rawPath);
+          console.log(`   🎬 Screen recording saved (uncompressed): screen_recording_raw.mov`);
+          safeResolve(this.rawPath);
+        } catch {
+          safeResolve(null);
+        }
+      }, 20000);
+
+      this.process!.on("exit", async (code, signal) => {
+        console.log(`   [debug] screencapture exited with code=${code}, signal=${signal}`);
+        clearTimeout(finalTimeout);
+        clearTimeout(timeout);
+        this.process = null;
+
+        // Give filesystem time to flush
+        console.log(`   [debug] waiting 500ms for filesystem flush...`);
+        await new Promise(resolve => setTimeout(resolve, 500));
+        console.log(`   [debug] filesystem flush done`);
+
+        // Check if raw file exists
+        let rawStats;
+        try {
+          rawStats = await fs.stat(this.rawPath);
+          if (rawStats.size < 1000) {
             console.log("   ⚠️ Screen recording file too small - may have failed");
-            resolve(null);
+            safeResolve(null);
+            return;
           }
         } catch {
           console.log("   ⚠️ Screen recording file not found");
-          resolve(null);
+          safeResolve(null);
+          return;
         }
+
+        const rawSizeMB = (rawStats.size / 1024 / 1024).toFixed(1);
+
+        // Try to compress with ffmpeg
+        const ffmpegPath = findFfmpeg();
+        console.log(`   [debug] ffmpegPath: ${ffmpegPath}`);
+        if (ffmpegPath) {
+          console.log(`   🔄 Compressing video (${rawSizeMB}MB raw)...`);
+          const compressed = await compressVideo(this.rawPath, this.outputPath, ffmpegPath);
+          console.log(`   [debug] compression result: ${compressed}`);
+
+          if (compressed) {
+            try {
+              const compressedStats = await fs.stat(this.outputPath);
+              const compressedSizeMB = (compressedStats.size / 1024 / 1024).toFixed(1);
+              const ratio = ((1 - compressedStats.size / rawStats.size) * 100).toFixed(0);
+
+              // Delete the raw file to save space
+              await fs.unlink(this.rawPath).catch(() => {});
+
+              console.log(`   🎬 Screen recording saved: ${path.basename(this.outputPath)} (${compressedSizeMB}MB, ${ratio}% smaller)`);
+              safeResolve(this.outputPath);
+              return;
+            } catch {
+              // Compression output not found, fall back to raw
+            }
+          }
+        }
+
+        // Fallback: use raw file if compression failed or ffmpeg unavailable
+        const finalPath = path.join(this.evidencePath, "screen_recording.mov");
+        if (this.rawPath !== finalPath) {
+          await fs.rename(this.rawPath, finalPath).catch(() => {});
+        }
+        console.log(`   🎬 Screen recording saved: ${path.basename(finalPath)} (${rawSizeMB}MB, uncompressed)`);
+        safeResolve(finalPath);
       });
     });
   }

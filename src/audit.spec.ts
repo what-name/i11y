@@ -166,9 +166,8 @@ test.describe("Accessibility Audit", () => {
     await ensureEvidenceDir(evidencePath);
 
     // Initialize screen recorder (captures full screen with VoiceOver cursor + KeyShow)
-    // TEMPORARILY DISABLED - uncomment when needed for evidence capture
-    // const screenRecorder = createScreenRecorder(evidencePath);
-    // await screenRecorder.start();
+    const screenRecorder = createScreenRecorder(evidencePath);
+    await screenRecorder.start();
 
     console.log(`\n${"=".repeat(60)}`);
     console.log(`🚀 i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"}`);
@@ -743,9 +742,8 @@ Examples:
       console.log(`\n⏱️ ${finishSummary}`);
     }
 
-    // Stop screen recording (TEMPORARILY DISABLED)
-    // const screenRecordingPath = await screenRecorder.stop();
-    const screenRecordingPath: string | null = null;
+    // Stop screen recording and save video file
+    const screenRecordingPath = await screenRecorder.stop();
 
     // SAVE ALL RESULTS
     console.log(`\n${"=".repeat(60)}`);
