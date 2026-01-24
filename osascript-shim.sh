@@ -52,7 +52,7 @@ elif [[ "$SCRIPT_ONELINE" =~ key\ code\ \{?([0-9]+)\}? ]]; then
     [[ "$SCRIPT_ONELINE" =~ control\ down ]] && HAS_CONTROL=true
     [[ "$SCRIPT_ONELINE" =~ option\ down ]] && HAS_OPTION=true
     [[ "$SCRIPT_ONELINE" =~ command\ down ]] && HAS_COMMAND=true
-    [[ "$SCRIPT_ONELINE" =~ shift\ down ]] && HAS_SHIFT=true
+    [[ "$SCRIPT_ONELINE" =~ key\ down\ shift ]] && HAS_SHIFT=true
 
     # Build modifier string (use "VO" for Control+Option combo)
     MODIFIERS=""
@@ -220,6 +220,20 @@ elif [[ "$SCRIPT_ONELINE" =~ key\ code\ \{?([0-9]+)\}? ]]; then
 
     # Write to file for KeyShow to read (append)
     echo "$DISPLAY_TEXT" >> /tmp/keyshow_commands.txt
+
+# Match VoiceOver native cursor commands (not keyboard simulation)
+elif [[ "$SCRIPT_ONELINE" =~ move\ right ]]; then
+    echo "[$(date +%H:%M:%S)] MATCHED VoiceOver: move right" >> /tmp/osascript-debug.log
+    echo "VO+Right" >> /tmp/keyshow_commands.txt
+
+elif [[ "$SCRIPT_ONELINE" =~ move\ left ]]; then
+    echo "[$(date +%H:%M:%S)] MATCHED VoiceOver: move left" >> /tmp/osascript-debug.log
+    echo "VO+Left" >> /tmp/keyshow_commands.txt
+
+elif [[ "$SCRIPT_ONELINE" =~ perform\ action ]]; then
+    echo "[$(date +%H:%M:%S)] MATCHED VoiceOver: perform action" >> /tmp/osascript-debug.log
+    echo "VO+Space" >> /tmp/keyshow_commands.txt
+
 else
     echo "[$(date +%H:%M:%S)] NO MATCH for key code" >> /tmp/osascript-debug.log
 fi
