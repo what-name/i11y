@@ -205,28 +205,58 @@ export async function scanPage(page, url, options = {}) {
     };
   }
   timing.axe = Date.now() - axeStart;
-  
+
+  // Capture page title for duplicate detection
+  let pageTitle = '';
+  try {
+    pageTitle = await page.evaluate(() => document.title);
+  } catch {
+    // Ignore title extraction failures
+  }
+
+  // Extract rich link data for redundant link detection
+  const links = await extractLinks(page);
+
   return {
     url,
     status: 'scanned',
     cookieBanner: bannerResult,
     axeResults,
+    pageTitle,
+    links,
     timing
   };
 }
 
 /**
- * Extract links from page DOM
- * @param {import('playwright').Page} page 
- * @returns {Promise<string[]>} Array of href values
+ * Extract rich link data from page DOM
+ * @param {import('playwright').Page} page
+ * @returns {Promise<Array<{href: string, text: string, ariaLabel: string|null, index: number, hasImage: boolean}>>}
  */
 export async function extractLinks(page) {
   try {
-    const hrefs = await page.$$eval('a[href]', anchors => 
-      anchors.map(a => a.href).filter(href => href && typeof href === 'string')
+    const links = await page.$$eval('a[href]', anchors =>
+      anchors
+        .filter(a => a.href && typeof a.href === 'string')
+        .map((a, index) => ({
+          href: a.href,
+          text: (a.textContent || '').trim().slice(0, 100),
+          ariaLabel: a.getAttribute('aria-label'),
+          index,
+          hasImage: !!a.querySelector('img')
+        }))
     );
-    return hrefs;
+    return links;
   } catch {
     return [];
   }
+}
+
+/**
+ * Extract just hrefs from rich link data (for backward compatibility)
+ * @param {Array<{href: string}>} links - Rich link data
+ * @returns {string[]} Array of href values
+ */
+export function extractHrefs(links) {
+  return links.map(l => l.href);
 }

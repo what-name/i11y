@@ -9,7 +9,7 @@ import {
   shouldSkipUrl, 
   resolveUrl 
 } from './urlUtils.js';
-import { scanPage, extractLinks } from './axeRunner.js';
+import { scanPage, extractLinks, extractHrefs } from './axeRunner.js';
 
 /**
  * Fetch and parse robots.txt to find sitemap URLs
@@ -240,18 +240,18 @@ export async function crawl(page, startUrl, options = {}) {
     
     if (result.status === 'scanned') {
       stats.pagesScanned++;
-      
-      // Extract links for further crawling
-      const hrefs = await extractLinks(page);
+
+      // Use links from scanPage result (already extracted)
+      const hrefs = extractHrefs(result.links || []);
       let linksAdded = 0;
-      
+
       for (const href of hrefs) {
         const resolved = resolveUrl(href, url);
         if (resolved && enqueue(resolved, 'dom')) {
           linksAdded++;
         }
       }
-      
+
       onProgress({
         phase: 'crawl',
         current: stats.pagesScanned,
@@ -280,10 +280,151 @@ export async function crawl(page, startUrl, options = {}) {
     await new Promise(r => setTimeout(r, delay));
   }
   
-  onProgress({ 
-    phase: 'complete', 
+  // Collect unique internal hrefs for broken link checking
+  const allHrefs = new Set();
+  for (const result of results) {
+    if (result.links) {
+      for (const link of result.links) {
+        if (link.href && link.href.startsWith('http')) {
+          allHrefs.add(link.href);
+        }
+      }
+    }
+  }
+
+  onProgress({
+    phase: 'complete',
     message: `Crawl complete. Scanned ${stats.pagesScanned} pages.`
   });
-  
-  return { results, stats };
+
+  return { results, stats, uniqueHrefs: Array.from(allHrefs) };
+}
+
+/**
+ * Check a single URL with retry on rate limiting
+ * @param {string} href - URL to check
+ * @param {number} timeout - Request timeout in ms
+ * @param {number} maxRetries - Max retries on 429
+ * @returns {Promise<{href: string, status: number, ok: boolean, error?: string, rateLimited?: boolean}>}
+ */
+async function checkSingleLink(href, timeout, maxRetries = 3) {
+  let lastStatus = 0;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+      const res = await fetch(href, {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36'
+        }
+      });
+
+      clearTimeout(timeoutId);
+      lastStatus = res.status;
+
+      // Success
+      if (res.ok) {
+        return { href, status: res.status, ok: true };
+      }
+
+      // Rate limited - exponential backoff and retry
+      if (res.status === 429) {
+        if (attempt < maxRetries) {
+          const backoff = Math.pow(2, attempt) * 1000 + Math.random() * 500;
+          await new Promise(r => setTimeout(r, backoff));
+          continue;
+        }
+        // Max retries exhausted - mark as rate limited
+        return { href, status: 429, ok: false, rateLimited: true };
+      }
+
+      // Real broken link (4xx, 5xx)
+      return { href, status: res.status, ok: false };
+
+    } catch (err) {
+      const errorMsg = err.name === 'AbortError' ? 'Timeout' : err.message;
+      return { href, status: 0, ok: false, error: errorMsg };
+    }
+  }
+
+  // Should never reach here
+  return { href, status: lastStatus, ok: false };
+}
+
+/**
+ * Random delay with jitter
+ * @param {number} base - Base delay in ms
+ * @param {number} jitter - Max jitter in ms
+ */
+function randomDelay(base, jitter) {
+  return new Promise(r => setTimeout(r, base + Math.random() * jitter));
+}
+
+/**
+ * Check for broken links using HEAD requests
+ * Groups by domain to avoid hammering single servers.
+ * Uses exponential backoff on rate limits.
+ *
+ * @param {string[]} hrefs - Array of URLs to check
+ * @param {object} options
+ * @param {number} options.baseDelay - Base delay between requests in ms (default: 500)
+ * @param {number} options.jitter - Random jitter added to delay in ms (default: 500)
+ * @param {number} options.timeout - Request timeout in ms (default: 5000)
+ * @param {function} options.onProgress - Progress callback
+ * @returns {Promise<{broken: Array, rateLimited: Array, checked: number}>}
+ */
+export async function checkBrokenLinks(hrefs, options = {}) {
+  const { baseDelay = 500, jitter = 500, timeout = 5000, onProgress = () => {} } = options;
+
+  // Filter to only http(s) links
+  const httpHrefs = hrefs.filter(h => h.startsWith('http'));
+
+  // Group by domain
+  const byDomain = new Map();
+  for (const href of httpHrefs) {
+    try {
+      const domain = new URL(href).hostname;
+      if (!byDomain.has(domain)) byDomain.set(domain, []);
+      byDomain.get(domain).push(href);
+    } catch {
+      // Invalid URL, skip
+    }
+  }
+
+  const broken = [];
+  const rateLimited = [];
+  let checked = 0;
+  const total = httpHrefs.length;
+
+  // Process one domain at a time to avoid hammering
+  for (const [domain, domainHrefs] of byDomain) {
+    for (const href of domainHrefs) {
+      onProgress({
+        phase: 'broken-links',
+        current: ++checked,
+        total,
+        domain
+      });
+
+      const result = await checkSingleLink(href, timeout);
+
+      if (result.rateLimited) {
+        rateLimited.push(result);
+      } else if (!result.ok) {
+        broken.push(result);
+      }
+
+      // Random delay between requests (human-like)
+      if (checked < total) {
+        await randomDelay(baseDelay, jitter);
+      }
+    }
+  }
+
+  return { broken, rateLimited, checked };
 }

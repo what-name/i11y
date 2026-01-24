@@ -23,6 +23,65 @@ import { generatePdf } from './pdfGenerator.js';
 import { createTranslator } from './i18n.js';
 
 /**
+ * Aggregate page titles to find duplicates
+ * @param {Array} results - Array of scan results from crawler
+ * @returns {Array<{title: string, count: number, urls: string[]}>} Duplicate titles
+ */
+function aggregatePageTitles(results) {
+  const titleMap = new Map();
+
+  for (const r of results) {
+    if (r.status !== 'scanned' || !r.pageTitle) continue;
+    const title = r.pageTitle.trim();
+    if (!title) continue;
+
+    if (!titleMap.has(title)) {
+      titleMap.set(title, []);
+    }
+    titleMap.get(title).push(r.url);
+  }
+
+  // Return only duplicates (titles appearing on 2+ pages)
+  return [...titleMap.entries()]
+    .filter(([_, urls]) => urls.length > 1)
+    .map(([title, urls]) => ({ title, count: urls.length, urls }))
+    .sort((a, b) => b.count - a.count);
+}
+
+/**
+ * Find redundant adjacent links (image + text linking to same URL)
+ * @param {Array} results - Array of scan results from crawler
+ * @returns {Array<{url: string, href: string, first: string, second: string}>}
+ */
+function aggregateRedundantLinks(results) {
+  const issues = [];
+
+  for (const r of results) {
+    if (r.status !== 'scanned' || !r.links) continue;
+
+    for (let i = 0; i < r.links.length - 1; i++) {
+      const current = r.links[i];
+      const next = r.links[i + 1];
+
+      // Check if consecutive links go to same URL
+      if (current.href === next.href) {
+        const firstLabel = current.text || current.ariaLabel || (current.hasImage ? '[image]' : '[empty]');
+        const secondLabel = next.text || next.ariaLabel || (next.hasImage ? '[image]' : '[empty]');
+
+        issues.push({
+          pageUrl: r.url,
+          href: current.href,
+          first: firstLabel.slice(0, 50),
+          second: secondLabel.slice(0, 50)
+        });
+      }
+    }
+  }
+
+  return issues;
+}
+
+/**
  * Aggregate results from all scanned pages
  * @param {Array} results - Array of scan results from crawler
  * @returns {object} Aggregated data
@@ -179,9 +238,11 @@ function extractWcagCriteria(tags) {
  * @param {object} params
  * @returns {object} Report JSON structure
  */
-function generateJsonReport({ target, config, results, stats, duration }) {
+function generateJsonReport({ target, config, results, stats, duration, brokenLinks = [] }) {
   const agg = aggregateResults(results);
-  
+  const duplicateTitles = aggregatePageTitles(results);
+  const redundantLinks = aggregateRedundantLinks(results);
+
   return {
     meta: {
       tool: 'i11y-axe',
@@ -225,6 +286,12 @@ function generateJsonReport({ target, config, results, stats, duration }) {
       count: i.count,
       pagesAffected: i.pagesCount
     })),
+    lawsuitRelevant: {
+      duplicateTitles,
+      redundantLinks,
+      brokenLinks: brokenLinks.broken || brokenLinks.filter?.(b => !b.ok) || [],
+      rateLimitedLinks: brokenLinks.rateLimited || []
+    },
     beyondStaticAnalysis: {
       summary: 'These items require real interaction testing with assistive technology.',
       totalElements: agg.incomplete.reduce((sum, i) => sum + i.count, 0),
@@ -394,7 +461,7 @@ function formatPageList(pages, max = 3) {
  * @returns {string} Markdown content
  */
 function generateMarkdownReport(jsonReport, t) {
-  const { meta, summary, topIssues, verifiedPasses, couldNotAssess, pages, errors, crawlStats } = jsonReport;
+  const { meta, summary, topIssues, verifiedPasses, couldNotAssess, pages, errors, crawlStats, lawsuitRelevant } = jsonReport;
   
   const domain = new URL(meta.target).hostname;
   const dateLocale = t('meta.locale') === 'de' ? 'de-DE' : 'en-US';
@@ -529,7 +596,130 @@ These are not WCAG violations but are recommended for optimal accessibility.
         md += `**Recommendation:** ${formatInlineCode(issue.fix)}\n\n`;
       }
     });
-    
+
+    md += `---\n\n`;
+  }
+
+  // Lawsuit-Relevant Checks Section
+  const hasDuplicateTitles = lawsuitRelevant?.duplicateTitles?.length > 0;
+  const hasRedundantLinks = lawsuitRelevant?.redundantLinks?.length > 0;
+  const hasBrokenLinks = lawsuitRelevant?.brokenLinks?.length > 0;
+  const hasRateLimited = lawsuitRelevant?.rateLimitedLinks?.length > 0;
+
+  if (hasDuplicateTitles || hasRedundantLinks || hasBrokenLinks || hasRateLimited) {
+    md += `## ⚖️ Lawsuit-Relevant Checks
+
+These issues are commonly alleged in ADA website accessibility lawsuits.
+
+`;
+
+    // Duplicate Page Titles
+    if (hasDuplicateTitles) {
+      md += `### Duplicate Page Titles
+
+Multiple pages share identical titles, making it difficult for screen reader users to distinguish between them.
+
+| Title | Pages | URLs |
+|-------|-------|------|
+`;
+      for (const dup of lawsuitRelevant.duplicateTitles.slice(0, 10)) {
+        const urlList = dup.urls.slice(0, 3).map(u => {
+          try {
+            return new URL(u).pathname;
+          } catch {
+            return u;
+          }
+        }).join(', ');
+        const more = dup.urls.length > 3 ? ` +${dup.urls.length - 3} more` : '';
+        md += `| ${formatMdTableCell(dup.title.slice(0, 50))} | ${dup.count} | ${formatMdTableCell(urlList)}${more} |\n`;
+      }
+      md += `\n`;
+    }
+
+    // Redundant Adjacent Links
+    if (hasRedundantLinks) {
+      md += `### Redundant Adjacent Links
+
+Consecutive links pointing to the same destination (e.g., image + text). Screen readers announce these as separate links, creating confusion.
+
+| Page | Target | Adjacent Links |
+|------|--------|----------------|
+`;
+      for (const rl of lawsuitRelevant.redundantLinks.slice(0, 15)) {
+        const pagePath = (() => {
+          try {
+            return new URL(rl.pageUrl).pathname;
+          } catch {
+            return rl.pageUrl;
+          }
+        })();
+        const targetPath = (() => {
+          try {
+            return new URL(rl.href).pathname;
+          } catch {
+            return rl.href;
+          }
+        })();
+        md += `| \`${formatMdTableCell(pagePath)}\` | \`${formatMdTableCell(targetPath.slice(0, 40))}\` | "${formatMdTableCell(rl.first)}" → "${formatMdTableCell(rl.second)}" |\n`;
+      }
+      if (lawsuitRelevant.redundantLinks.length > 15) {
+        md += `\n*+ ${lawsuitRelevant.redundantLinks.length - 15} more instances*\n`;
+      }
+      md += `\n`;
+    }
+
+    // Broken Links
+    if (hasBrokenLinks) {
+      md += `### Broken Links
+
+Links that return error status codes. Screen reader users cannot determine why navigation failed.
+
+| URL | Status | Error |
+|-----|--------|-------|
+`;
+      for (const bl of lawsuitRelevant.brokenLinks.slice(0, 20)) {
+        const urlPath = (() => {
+          try {
+            return new URL(bl.href).pathname;
+          } catch {
+            return bl.href;
+          }
+        })();
+        const status = bl.status || '—';
+        const error = bl.error || (bl.status >= 400 ? `HTTP ${bl.status}` : '');
+        md += `| \`${formatMdTableCell(urlPath.slice(0, 60))}\` | ${status} | ${formatMdTableCell(error)} |\n`;
+      }
+      if (lawsuitRelevant.brokenLinks.length > 20) {
+        md += `\n*+ ${lawsuitRelevant.brokenLinks.length - 20} more broken links*\n`;
+      }
+      md += `\n`;
+    }
+
+    // Rate-Limited (Could Not Verify)
+    if (hasRateLimited) {
+      md += `### Links Not Verified (Rate Limited)
+
+These links could not be verified because the server rate-limited our requests after multiple retry attempts. Manual verification is recommended.
+
+**${lawsuitRelevant.rateLimitedLinks.length} links** could not be verified.
+
+`;
+      if (lawsuitRelevant.rateLimitedLinks.length <= 10) {
+        md += `| URL |\n|-----|\n`;
+        for (const rl of lawsuitRelevant.rateLimitedLinks) {
+          const urlPath = (() => {
+            try {
+              return new URL(rl.href).pathname;
+            } catch {
+              return rl.href;
+            }
+          })();
+          md += `| \`${formatMdTableCell(urlPath.slice(0, 60))}\` |\n`;
+        }
+      }
+      md += `\n`;
+    }
+
     md += `---\n\n`;
   }
 
@@ -640,8 +830,9 @@ Automated tools analyze code patterns and can verify approximately 30-40% of WCA
  * @param {Array} params.results - Scan results
  * @param {object} params.stats - Crawl stats
  * @param {number} params.duration - Duration in ms
+ * @param {Array} params.brokenLinks - Broken link check results
  */
-export async function writeReports({ evidencePath, target, config, results, stats, duration }) {
+export async function writeReports({ evidencePath, target, config, results, stats, duration, brokenLinks = [] }) {
   const locale = config.lang || 'en';
   const t = createTranslator(locale);
   // Ensure directories exist
@@ -649,7 +840,7 @@ export async function writeReports({ evidencePath, target, config, results, stat
   await fs.mkdir(path.join(evidencePath, 'raw'), { recursive: true });
   
   // Generate JSON report
-  const jsonReport = generateJsonReport({ target, config, results, stats, duration });
+  const jsonReport = generateJsonReport({ target, config, results, stats, duration, brokenLinks });
   
   // Write JSON report
   await fs.writeFile(

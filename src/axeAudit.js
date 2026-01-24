@@ -19,7 +19,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 import { ensureProtocol, getBaseDomain } from './lib/urlUtils.js';
-import { crawl } from './lib/crawler.js';
+import { crawl, checkBrokenLinks } from './lib/crawler.js';
 import { writeReports } from './lib/report.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -32,7 +32,8 @@ function parseArgs(args) {
     maxPages: 50,
     lang: 'en',
     headed: false,
-    help: false
+    help: false,
+    checkLinks: false  // opt-IN now (slow)
   };
   
   let i = 0;
@@ -43,6 +44,8 @@ function parseArgs(args) {
       result.help = true;
     } else if (arg === '--headed') {
       result.headed = true;
+    } else if (arg === '--check-links') {
+      result.checkLinks = true;
     } else if (arg === '--max-pages' && args[i + 1]) {
       result.maxPages = parseInt(args[i + 1], 10) || 50;
       i++;
@@ -78,6 +81,7 @@ Options:
   --max-pages <n>  Maximum pages to scan (default: 50)
   --lang <code>    Report language: en, de (default: en)
   --headed         Run with visible browser (for debugging)
+  --check-links    Enable broken link checking (slow, ~1 sec/link)
   --help, -h       Show this help message
 
 Output:
@@ -150,7 +154,8 @@ async function main() {
     maxPages: args.maxPages,
     lang: args.lang,
     headed: args.headed,
-    headless: !args.headed
+    headless: !args.headed,
+    checkLinks: args.checkLinks
   };
   
   console.log(`
@@ -161,6 +166,7 @@ Domain:     ${baseDomain} (+ subdomains)
 Max Pages:  ${config.maxPages}
 Language:   ${config.lang.toUpperCase()}
 Mode:       ${config.headless ? 'Headless' : 'Headed'}
+Link Check: ${config.checkLinks ? 'Enabled (slow)' : 'Skipped'}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 `);
 
@@ -222,14 +228,35 @@ Mode:       ${config.headless ? 'Headless' : 'Headed'}
   
   try {
     // Run the crawl
-    const { results, stats } = await crawl(page, startUrl, {
+    const { results, stats, uniqueHrefs } = await crawl(page, startUrl, {
       maxPages: config.maxPages,
       sitemapLimit: 25,
       onProgress: logProgress
     });
-    
+
+    // Check for broken links (opt-in, slow)
+    let brokenLinks = { broken: [], rateLimited: [], checked: 0 };
+    if (config.checkLinks) {
+      console.log(`\n🔗 Checking ${uniqueHrefs.length} unique links for broken URLs...`);
+      brokenLinks = await checkBrokenLinks(uniqueHrefs, {
+        baseDelay: 500,
+        jitter: 500,
+        timeout: 5000,
+        onProgress: (info) => {
+          if (info.current % 25 === 0 || info.current === info.total) {
+            console.log(`   [${info.current}/${info.total}] Checking links...`);
+          }
+        }
+      });
+      console.log(`   Checked ${brokenLinks.checked} links`);
+      console.log(`   Found ${brokenLinks.broken.length} broken links`);
+      if (brokenLinks.rateLimited.length > 0) {
+        console.log(`   ⚠️  ${brokenLinks.rateLimited.length} links could not be verified (rate limited after retries)`);
+      }
+    }
+
     const duration = Date.now() - startTime;
-    
+
     // Generate reports
     console.log('\n📝 Generating reports...');
     
@@ -239,7 +266,8 @@ Mode:       ${config.headless ? 'Headless' : 'Headed'}
       config,
       results,
       stats,
-      duration
+      duration,
+      brokenLinks
     });
     
     // Print summary
