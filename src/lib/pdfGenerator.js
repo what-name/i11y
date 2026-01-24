@@ -23,7 +23,7 @@ import { createTranslator } from './i18n.js';
  */
 export function generateHtmlReport(jsonReport, locale = 'en') {
   const t = createTranslator(locale);
-  const { meta, summary, topIssues, verifiedPasses, couldNotAssess, beyondStaticAnalysis, pages, errors } = jsonReport;
+  const { meta, summary, topIssues, verifiedPasses, couldNotAssess, beyondStaticAnalysis, pages, errors, lawsuitRelevant } = jsonReport;
   
   const domain = new URL(meta.target).hostname;
   const dateLocale = locale === 'de' ? 'de-DE' : 'en-GB';
@@ -171,6 +171,100 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
       </div>
     `;
   });
+
+  // Lawsuit-Relevant Checks Section
+  let lawsuitHtml = '';
+  const hasDuplicateTitles = lawsuitRelevant?.duplicateTitles?.length > 0;
+  const hasRedundantLinks = lawsuitRelevant?.redundantLinks?.length > 0;
+  const hasBrokenLinks = lawsuitRelevant?.brokenLinks?.length > 0;
+  const hasRateLimited = lawsuitRelevant?.rateLimitedLinks?.length > 0;
+
+  if (hasDuplicateTitles || hasRedundantLinks || hasBrokenLinks) {
+    let duplicateTitlesHtml = '';
+    if (hasDuplicateTitles) {
+      let rows = '';
+      lawsuitRelevant.duplicateTitles.slice(0, 10).forEach(dup => {
+        const urlList = dup.urls.slice(0, 3).map(u => {
+          try { return new URL(u).pathname; } catch { return u; }
+        }).join(', ');
+        const more = dup.urls.length > 3 ? ` +${dup.urls.length - 3} more` : '';
+        rows += `<tr><td>${escapeHtml(dup.title.slice(0, 50))}</td><td class="center">${dup.count}</td><td><code>${escapeHtml(urlList)}${more}</code></td></tr>`;
+      });
+      duplicateTitlesHtml = `
+        <div class="lawsuit-subsection">
+          <h3>Duplicate Page Titles</h3>
+          <p>Multiple pages share identical titles, making it difficult for screen reader users to distinguish between them.</p>
+          <table class="data-table">
+            <thead><tr><th>Title</th><th>Pages</th><th>URLs</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    let redundantLinksHtml = '';
+    if (hasRedundantLinks) {
+      let rows = '';
+      lawsuitRelevant.redundantLinks.slice(0, 15).forEach(rl => {
+        const pagePath = (() => { try { return new URL(rl.pageUrl).pathname; } catch { return rl.pageUrl; } })();
+        const targetPath = (() => { try { return new URL(rl.href).pathname; } catch { return rl.href; } })();
+        rows += `<tr><td><code>${escapeHtml(pagePath)}</code></td><td><code>${escapeHtml(targetPath.slice(0, 40))}</code></td><td>"${escapeHtml(rl.first)}" → "${escapeHtml(rl.second)}"</td></tr>`;
+      });
+      const moreCount = lawsuitRelevant.redundantLinks.length > 15 ? lawsuitRelevant.redundantLinks.length - 15 : 0;
+      redundantLinksHtml = `
+        <div class="lawsuit-subsection">
+          <h3>Redundant Adjacent Links</h3>
+          <p>Consecutive links pointing to the same destination (e.g., image + text). Screen readers announce these as separate links, creating confusion.</p>
+          <table class="data-table">
+            <thead><tr><th>Page</th><th>Target</th><th>Adjacent Links</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+          ${moreCount > 0 ? `<p class="note">+ ${moreCount} more instances</p>` : ''}
+        </div>
+      `;
+    }
+
+    let brokenLinksHtml = '';
+    if (hasBrokenLinks) {
+      let rows = '';
+      lawsuitRelevant.brokenLinks.slice(0, 15).forEach(bl => {
+        const urlPath = (() => { try { return new URL(bl.href).pathname; } catch { return bl.href; } })();
+        const error = bl.error || (bl.status >= 400 ? `HTTP ${bl.status}` : '');
+        rows += `<tr><td><code>${escapeHtml(urlPath.slice(0, 50))}</code></td><td class="center">${bl.status || '—'}</td><td>${escapeHtml(error)}</td></tr>`;
+      });
+      brokenLinksHtml = `
+        <div class="lawsuit-subsection">
+          <h3>Broken Links</h3>
+          <p>Links that return error status codes. Users cannot determine why navigation failed.</p>
+          <table class="data-table">
+            <thead><tr><th>URL</th><th>Status</th><th>Error</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    let rateLimitedHtml = '';
+    if (hasRateLimited) {
+      rateLimitedHtml = `
+        <div class="lawsuit-subsection">
+          <h3>Links Not Verified</h3>
+          <p class="note">${lawsuitRelevant.rateLimitedLinks.length} links could not be verified due to server rate limiting. Manual verification recommended.</p>
+        </div>
+      `;
+    }
+
+    lawsuitHtml = `
+      <section class="lawsuit-section">
+        <h2>⚖️ Accessibility Audit Findings</h2>
+        <p>The following issues are commonly cited in accessibility complaints and lawsuits.</p>
+        ${duplicateTitlesHtml}
+        ${redundantLinksHtml}
+        ${brokenLinksHtml}
+        ${rateLimitedHtml}
+      </section>
+    `;
+  }
 
   let beyondStaticHtml = '';
   if (beyondStaticAnalysis?.items?.length > 0) {
@@ -599,6 +693,40 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
       font-size: 9pt;
       font-style: italic;
     }
+
+    .lawsuit-section {
+      background: #f0f9ff;
+      border: 1px solid #0ea5e9;
+      border-radius: 8px;
+      padding: 20px;
+      margin: 20px 0;
+      page-break-inside: avoid;
+    }
+
+    .lawsuit-section h2 {
+      color: #0369a1;
+      border: none;
+      margin-top: 0;
+      padding: 0;
+    }
+
+    .lawsuit-subsection {
+      background: white;
+      border-radius: 6px;
+      padding: 12px 15px;
+      margin: 12px 0;
+    }
+
+    .lawsuit-subsection h3 {
+      color: #0369a1;
+      margin: 0 0 8px 0;
+      font-size: 11pt;
+    }
+
+    .lawsuit-subsection p {
+      font-size: 9pt;
+      margin-bottom: 10px;
+    }
     
     .methodology {
       background: #f9fafb;
@@ -682,6 +810,8 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
       </tbody>
     </table>
   </section>
+
+  ${lawsuitHtml}
 
   ${beyondStaticHtml}
 
