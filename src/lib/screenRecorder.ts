@@ -86,11 +86,13 @@ async function tryCompress(
 ): Promise<boolean> {
   return new Promise((resolve) => {
     // Build ffmpeg arguments based on encoder mode
+    // Use VFR (variable frame rate) to preserve actual frame timing
+    // This reveals dropped frames instead of hiding them with duplicates
     const args = [
       "-y",                        // Overwrite output
       "-i", inputPath,             // Input file
       "-vf", "scale=1920:-2",      // Scale to 1080p width, maintain aspect
-      "-r", "24",                  // 24fps output
+      "-vsync", "vfr",             // Variable frame rate - preserve original timing
     ];
 
     if (mode === "videotoolbox") {
