@@ -180,6 +180,12 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.i11y.keyshow.plist
 launchctl list | grep keyshow
 ```
 
+### Display Resolution for Mac Mini (Critical for Screen Recording)
+
+Set display to **native 1080p** (not scaled). Dummy HDMI plugs often advertise 4K, causing macOS to capture at 3840×2160 even when UI is scaled to 1080p. This causes frame drops and lag in recordings.
+
+System Settings → Displays → Select "1920 × 1080 (low resolution)" — the pixelated-looking option, not the smooth "Default" or scaled option.
+
 ### PATH Setup for Mac Mini (Critical for SSH)
 
 The osascript shim must be found before `/usr/bin/osascript`. Non-interactive SSH sessions get a minimal PATH that doesn't include `/usr/local/bin`, so Playwright/guidepup would bypass the shim.

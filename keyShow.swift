@@ -60,41 +60,39 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Monitor file for new lines (like tail -f)
         DispatchQueue.global(qos: .userInitiated).async {
-            // Start at END of file to skip old commands from previous sessions
-            var lastPosition: UInt64 = 0
-            if let fileHandle = FileHandle(forReadingAtPath: filePath) {
-                lastPosition = fileHandle.seekToEndOfFile()
-                fileHandle.closeFile()
+            // Open file handle ONCE and keep it open (avoid 100 open/close cycles per second)
+            guard let fileHandle = FileHandle(forReadingAtPath: filePath) else {
+                print("❌ Could not open file: \(filePath)")
+                return
             }
 
+            // Start at END of file to skip old commands from previous sessions
+            var lastPosition = fileHandle.seekToEndOfFile()
+
             while true {
-                if let fileHandle = FileHandle(forReadingAtPath: filePath) {
-                    defer { fileHandle.closeFile() }
+                // Seek to last read position
+                fileHandle.seek(toFileOffset: lastPosition)
 
-                    // Seek to last read position
-                    fileHandle.seek(toFileOffset: lastPosition)
+                // Read new data
+                let data = fileHandle.readDataToEndOfFile()
 
-                    // Read new data
-                    let data = fileHandle.readDataToEndOfFile()
+                if data.count > 0 {
+                    lastPosition = fileHandle.offsetInFile
 
-                    if data.count > 0 {
-                        lastPosition += UInt64(data.count)
-
-                        if let content = String(data: data, encoding: .utf8) {
-                            let lines = content.components(separatedBy: "\n")
-                            for line in lines {
-                                let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-                                if !trimmed.isEmpty {
-                                    DispatchQueue.main.async {
-                                        self.showKey(trimmed)
-                                    }
+                    if let content = String(data: data, encoding: .utf8) {
+                        let lines = content.components(separatedBy: "\n")
+                        for line in lines {
+                            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !trimmed.isEmpty {
+                                DispatchQueue.main.async {
+                                    self.showKey(trimmed)
                                 }
                             }
                         }
                     }
                 }
 
-                usleep(10000) // Check every 10ms (100 times/sec)
+                usleep(50000) // Check every 50ms (20 times/sec) - plenty fast for key display
             }
         }
     }
