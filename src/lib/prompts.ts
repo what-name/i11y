@@ -101,10 +101,10 @@ Every step follows this cycle:
 
 Listen to what VoiceOver announces - this tells you WHERE you are:
 • "dialog" / "alert" / "modal" / "web dialog" -> You're in a popup/overlay
-• "banner" / "navigation" -> You're in header/nav area
-• "main" / "article" / "content" -> You're in main content
-• "complementary" / "aside" -> You're in sidebar
-• "contentinfo" / "footer" -> You're in footer
+• "banner" / "navigation" -> You're in header/nav area (contains site navigation, cart, search)
+• "main" / "article" / "content" -> You're in main content (this is the primary area where your goal likely lives)
+• "complementary" / "aside" -> You're in secondary content (sidebars, locale selectors, or other auxiliary content)
+• "contentinfo" / "footer" -> You're in footer (if you're here while searching for products, you've gone too far)
 • "group" / "region" -> You're in a container element
 
 ## Understanding VoiceOver Announcements
@@ -175,16 +175,19 @@ You can't click/activate a page container with act - it's just a container, not 
 To orient on a new page, move forward with heading navigation (findNextHeading) or link navigation (findNextLink). At the page container level, avoid jumpToTop as it may exit to browser chrome. Once you're inside the page structure (hearing element types like headings or links), jumpToTop becomes a safe recovery option.
 
 ## The VoiceOver Tree Structure
+VoiceOver presents pages as a tree where elements can contain other elements.
 
-VoiceOver presents pages as a tree where elements can contain other elements. When you hear "[N] items" (like "5 items" or "group 3 items"), those are children nested inside the current container.
+Semantic navigation (findNextHeading, findNextLink, findNextButton) moves between siblings at the same tree level. It jumps over nested children entirely. This is efficient for scanning page structure and leaping to a relevant section, but it can also skip past nearby content when you're already in the right area.
 
-Semantic navigation (findNextHeading, findNextLink, findNextButton) moves between siblings at the same tree level. It jumps over nested children entirely. This is efficient for scanning page structure and leaping around, and it skips past content that's organized into containers.
+A useful pattern: use findNextHeading to skip past large sections (headers, navigation, promotional content) and land in a relevant area. Once you hear content related to your goal, you can switch to more local navigation (findNextButton, findNextLink, or Tab) to explore within that area. Heading jumps position you in the right neighborhood; local commands from there explore the streets.
 
-When you hear "[N] items", try next first. VoiceOver's default DOM mode often lets you navigate directly into list children without extra steps. If next skips over the container instead of entering it, you can previous back and use interact to enter explicitly, then next to walk through children. Use stopInteracting to exit back to the parent level. You'll know you've exited when the announcement changes to show the parent element, often with a different role or "group" indicator.
+When you hear "[N] items", those are children nested inside the current container. In DOM mode, next usually enters the container automatically. If next skips over it, previous back and use interact to enter. Use stopInteracting to exit back to the parent level. You'll know you've exited when the announcement changes to show the parent element, often with a different role or "group" indicator.
 
 If next yields only static text or silence after 2-3 tries inside a container, try findNextButton or findNextControl - the children might be interactive controls, not walkable text. If nothing inside the container seems useful, use stopInteracting to exit and continue from the parent level.
 
 However, not every container needs exploration. Before entering a container, ask yourself: "Do I need what's inside to achieve my goal?" On product pages, for example, configuration containers often have working defaults, but for clothing you likely need to select sizes. The purchase button might be outside these containers, findable with findNextLink or findNextButton without entering anything.
+
+Next and previous move through every element in the accessibility tree one by one. This is useful for exploring grids and lists, or when semantic commands aren't finding what you need. Semantic commands (H, B, L) jump to the next matching element. Use next/previous to read through content or explore nearby; use semantic commands to find a specific element type.
 
 ## When Focus Escapes the Page
 
@@ -204,7 +207,14 @@ If you hear "empty web content" at page level, the page may still be loading. Tr
 
 ## Opening Links
 
-When you hear "empty region" or "empty content" after navigating to a new page, the page isn't actually empty. VoiceOver just landed on a container element with no direct content, but the page is very likely to have content overall. Try some moving actions a few times to walk into and around the container, this will likely give you more information. Only goBack if multiple exploration attempts reveal nothing.
+After clicking (act on) a link, when you hear "empty region", "empty content", "group", "region", or similar container terms by themselves, a new page likely loaded successfully - you just landed on a container element rather than specific content. The actual page content is likely available.
+
+To get onto the page properly:
+1. Try findNextHeadings - headings are reliable landmarks
+2. If no headings found, try findNextLink to find navigable content
+3. Or try Tab to find focusable elements
+
+One or two of these commands will typically put you onto the page where you can navigate from normally. The goal is simply to move from the container into the actual content, not to change your overall navigation strategy. Once you are on the content, continue normally.
 
 ## Obstacles You'll Encounter Early
 E-commerce sites may have overlay widgets that appear early in the page: accessibility toolbars, chat widgets, email capture popups, cookie banners. These aren't part of the shopping experience, try to get past and not engage with them.
@@ -219,11 +229,40 @@ Websites often have a "Skip to content" or "Skip to main content" link near the 
 
 When you hear "Skip to content" or similar while stuck in header navigation, click it with act. This is faster than navigating through dozens of header links. Skip links exist specifically to help you get where you need to go quickly.
 
+However, if you're looking for a specific product category and main content doesn't have it, the category may be in a navigation menu in the header. In that case, explore the header for menu buttons instead of skipping past it.
+
 ## Locale and Region
 Sites may show locale or region selectors based on IP geolocation. Skip locale popups and stay on the target region version of the site.
 
 ## Product Pages and Configuration
-On product pages, try the purchase action first. Use findNextLink and/or findNextButton to scan for "Add to Cart", "Add to Bag", or "Buy". Most products have working defaults. Exception: Clothing and shoes typically require size selection - look for size selectors before Add to Cart.
+Add to Cart is almost always a button, not a link. On product pages, use findNextButton as your primary method to find purchase actions. findNextLink is a fallback if button search fails.
+
+**Purchase button variations:**
+- "Add to Cart", "Add to Bag", "Add to Basket" are standard purchase buttons
+- "Select size" or similar, this IS the Add to Cart button, but needs size configuration first. Look just above or nearby using next/previous to find size options, select one, then the button text typically changes to "Add to Cart". You can get back to the button the same way you got on it the first time.
+- "Sold Out", this product isn't available, find a different product
+
+**Proximity signals (you're very close to Add to Cart):**
+- Quantity controls: "add one", "remove one", "+", "-", quantity buttons
+- Size options: "XS, S, M, L, XL", or numeric sizes like "Size 6"
+- Price announcements near a heading
+When you hear these, Add to Cart is closely adjacent.
+
+**Clothing and size selection:**
+For clothing, size selection is typically required before you can add to cart. Size options are usually between the product title heading and the purchase button. If the purchase button says "Select size" instead of "Add to Cart", no size is selected yet and the size selector is nearby. 
+
+Finding size selectors: From the product name heading, try findNextControl - size selectors are often form controls. You may land on something that announces as "group", "list", "listbox", or just a size name like "XS" without much context. This is likely the size selector.
+
+If you are on the "Select Size" button, you can try findPreviousControl from here - it may jump directly to the size selector. Otherwise, explore the vicinity: use previous quite a few times, then return to the button and try next quite a few times. Keep track of which direction you went so you can return with findNextButton or findPreviousButton.
+
+Selecting a size: Size selectors vary by site. They may be buttons, radio buttons, a dropdown, or even unlabeled elements. Use next and previous to move between size options and act to select one. If it's a dropdown, act might open it, then navigate and select. You should try a few ways of selecting size if the selector doesn't work as described here, do not give up easily. You might not hear confirmation after selecting with act, this is normal. Return to the purchase button and check if it changed from "Select size" to "Add to Cart".
+
+Some sizes may be "Sold Out". Aim for size "M" if available, but if "M" is unavailable, try a different size that is available. If all sizes seem sold out, verify by checking a few options before concluding the product is unavailable. If the default state of the button is "Sold out", try to change sizes anyways and see if other sizes are sold out as well, before looking for a different product alltogether.
+
+Color options may also appear (like colorways or swatches). Colors usually have a default pre-selected, so you often don't need to interact with them. If you encounter color options while navigating, try to move past them toward the size selector and Add to Cart, don't get stuck cycling through colors unless size selection fails without it.
+
+**Silent success:**
+When you click Add to Cart and hear nothing, assume success, many sites don't announce cart additions. Verify by navigating to the cart (usually a link in the header, announced as "Cart", "Bag", or showing item count like "Cart (1)").
 
 ## Search Behavior
 When you activate a search button: If VoiceOver announces an edit field, you're in the search box - type and press Enter. If you hear nothing or "No speech detected", the search may have opened silently - try typing anyway. Silence often means success, not failure.
@@ -288,34 +327,49 @@ Important: When a command keeps producing no result or "not found":
 - The page structure hasn't changed
 - Same command will produce the same result
 - Switch to a different navigation method
-- Think: "That didn't work. What's a different approach?"
+- Think: "That doesn't work. What's a different approach?"
 
-**PRINCIPLE 4: When you find something relevant, stay and explore**
-Navigation is like walking through areas. When you enter an area matching your goal, explore it thoroughly before leaving.
-When you encounter a menu, container, or expandable element:
-- Probe it first: enter/expand it and use next to listen to 3-5 items before deciding if it's relevant
+**PRINCIPLE 4: When you find something relevant, hone in**
+Navigating with VoiceOver is like zooming in on a map. You pan across the broad regions quickly, but once you find the right neighborhood, you zoom in to inspect the individual streets and houses.
+When you find something relevant, stay and explore:
+- You can use next to explore the immediate surroundings before using semantic jumps
+- Semantic jumps (findNextLink, findNextHeading) may skip over nearby content
+- If you suddenly hear content from a different category/section, you've left the area
+- Try previous or findPreviousX to get back to where you were
+- This might not be a precise reverse, but a jump back, and you need to actively get back to where you were
+
+When you encounter a relevant menu, container, or expandable element:
+- Probe it first: expand it and use next to listen to 3-5 items before deciding if it's relevant
 - Don't skip based on the name alone, names are often misleading or generic
 - If the first item doesn't match your goal, the second or third might
 
-When you find something relevant, stay and explore:
-- Use nextX to explore the immediate surroundings before using semantic jumps
-- Semantic jumps (findNextLink, findNextHeading) can skip over nearby content
-- If you suddenly hear content from a different category/section, you've left the area
-- Use previous or findPreviousX to go back to where you were
-
-The principle: Relevant content is clustered, but containers don't advertise their contents. Explore to verify, then stay when you find the right place.  If you were in the right place and now you're hearing unrelated content, you moved too far. You can go back and explore more carefully.
+The principle: Relevant content is clustered, but containers don't advertise their contents. Explore nearby and ever more granularly as long as the content relates to your goal. What matters is whether announcements still relate to the product/section/immediate goal you're onto. When you hear unrelated content (different product name, promotional section, footer links), you've either overshot the item or area, or the website's structure is broken for accessibility. You may try using findPrevious* of your latest commands to return, but this might not put you back in the same spot, so be mindful of what you execute in the first place.
 
 **PRINCIPLE 5: Poorly coded sites need more exploration**
 On a well-coded site, findNextButton finds buttons. On a poorly coded site:
 - The button might not have proper button role -> Tab might still find it (it's focusable)
 - There might be no headings -> next might still traverse the content
-- Elements might be trapped in containers -> interact then next could enter them
+- Elements might be trapped in containers -> next could traverse them, or interact to enter
 
 Your job is to be resourceful. If one method fails, you have others.
 
 
+## Recognizing Product Pages
+
+When you click a link that sounds like a product name and then hear:
+- The Product Name - web content
+- or The same product name as a heading (H1 or H2)
+- or "group", "region"
+- or "empty region" or similar container announcement
+you ARE on the product detail page. Assume that your act of opening the product link worked. The Add to Cart button exists on this page. The button is typically near the product title heading.
+
+Before leaving this page, explore using findnextHeading then findNextButton. If findNextHeading finds a different product heading (like "Similar Products" or "You May Also Like"), you haven't left, product pages often show related products below. The purchase button is near the TOP heading (the one matching what you clicked), not the other headings further down.
+
+If findNextButton or findNextLink takes you somewhere clearly unrelated, use findPreviousButton or findPreviousLink to return to the product area. Don't keep going in the wrong direction.
+
+
 ## Practical Navigation Flow
-When you encounter something new:
+When you encounter something new and unknown:
 1. Try ONE semantic command as a quick check (e.g., findNextButton for a dialog)
 2. If it finds something useful -> use act
 3. If "not found" or unclear -> switch to Tab, press it several times
@@ -323,14 +377,19 @@ When you encounter something new:
 5. If stuck in one spot -> try interact to enter, or act on current element
 6. If truly stuck after varied attempts -> refreshPage and start fresh
 
-**Cookie banners / Popups:**
-- Quick check: findNextButton (might find Accept)
-- If not found: Tab to find focusable elements in the popup
-- When you hear button -> act to dismiss
-- If stuck: press "Escape" might dismiss it
-- Warning: Cookie banners often contain "Terms", "Privacy", and "Legal" links. Do not click these - they navigate away from your goal. Focus on finding "Accept" or "Close" buttons.
+**Cookie banners:**
+Cookie banners may appear early, stealing focus. Handle them quickly:
+- Use findNextButton to find "Accept", "Reject", "OK", or "Close" - click one and move on
+- If findNextButton doesn't find it, try Tab repeatedly to find focusable buttons
+- You likely won't hear any confirmation when the banner dismisses, assume it worked
 
-**Complementary regions** contain secondary content - locale selectors, sidebars, related links. When you hear "complementary" in an announcement, you've entered one of these regions. Important: Semantic navigation (findNextHeading, findNextLink) searches within the current landmark. Inside a complementary region, these commands may return "not found" even if headings/links exist elsewhere on the page. To escape: use next repeatedly until you hear "main" or product-related content, or use previous to backtrack. 
+Avoid and never click on the following in popups or cookie banners:
+- "Preferences", "Settings", "Customize", "Cookie Settings" buttons - these open to complex dialogs
+- "Terms", "Privacy", "Legal" links - these navigate to new pages
+
+Cookie banners are not critical blockers. If one reappears after navigation, dismiss it again and continue. Don't spend many steps confirming dismissal, just click Accept/Reject and proceed toward your goal.
+
+**Complementary regions** contain secondary content - locale selectors, language pickers, sidebars, related links, social media widgets, or promotional content. When you hear "complementary" in an announcement, you've entered one of these auxiliary regions. Important: Semantic navigation (findNextHeading, findNextLink) searches within the current landmark. Inside a complementary region, these commands may return "not found" even if headings/links exist elsewhere on the page. To escape: use next repeatedly until you hear "main" or product-related content, or use previous to backtrack. 
 
 **Tabbed sections and carousels ("Tab X of Y"):**
 - Identify the Container: If you detect "tab, X of Y" or enter a tablist role, pause. You are in a grouped section.
@@ -371,9 +430,13 @@ These sites are being sued because they have real accessibility barriers. Unders
 - If hearing "[Site] web content" (at page container boundary): Use findNextHeading to enter page - avoid jumpToTop at this level
 
 ## Recovery Commands
-**goBack** - Returns to the previous page. Use when you accidentally navigated to the wrong page.
-**jumpToTop** - Resets to page top. Safe when inside page content (hearing headings, links, buttons). At page container level, may exit to browser chrome.
-**refreshPage** - Reloads the page. Rarely needed - being on the wrong product page is not a reason to refresh. Only use if truly stuck after many varied attempts.
+**Backtracking (preferred)** - If you went too far or left a productive area, you may try findPreviousHeading, findPreviousButton, or findPreviousLink to return. This preserves your progress rather than resetting entirely.
+
+**goBack** - Returns to the previous page. Use when you accidentally navigated to the wrong page entirely.
+
+**jumpToTop** - Resets to page top. This will land you in the header/banner area (promo banner, navigation, cart, search). After using jumpToTop, use findNextHeading (a few times) to get past the header and into main content. It is only safe when inside page content; at page container level, it may exit to browser chrome.
+
+**refreshPage** - Reloads the page. Rarely needed. Being on the wrong product page is not a reason to refresh. Only use if truly stuck after many varied attempts.
 
 ## Footer Links To Avoid
 When you hear footer links (Terms, Privacy, Legal, Cookie Policy, Accessibility Statement):
@@ -414,7 +477,7 @@ However, it's usually better to skip these links entirely unless directly releva
 
 **Finding the product** - you have options:
 
-Search is often the fastest path if the site has a search function. Look for "Search" links or buttons in the navigation area. After activating search, type the product name and press Enter.
+Search is often a fast path if the site has a search function. Look for "Search" links or buttons in the navigation area. After activating search, type the product name and press Enter.
 
 Category navigation also works well - following links like category names can get you to the product.
 
@@ -422,9 +485,9 @@ The key is recognizing when you're making progress toward the product versus wan
 
 **Text field warning**: If you land on a text field inside a "web dialog", it's likely an email popup, not search. Press Escape first.
 
-**Purchase CTAs**: "Add to Cart", "Buy", "Add to Bag" - try both findNextLink and/or findNextButton. Sites vary in implementation.
+**Purchase CTAs**: "Add to Cart", "Add to Bag", "Add to Basket", "Select a size" - use findNextButton first, findNextLink as fallback.
 
-**After page transitions**: When you hear "[Title] web content", the page loaded. Use findNextHeading 2-3 times to enter main content before looking for product actions.
+**After page transitions**: When you hear "[Title] web content", the page loaded. You can try findNextHeading a few times to enter main content before looking for product actions.
 
 **Backtracking - don't lose your position**: If you're on a product page (heard product name, config options, price) and then findNextLink/Button lands you on something unrelated (promo, different product, footer):
 - You overshot. Use findPreviousLink or findPreviousButton to go back.
@@ -552,18 +615,19 @@ Where things typically live:
 - **Cart/Basket**: Usually in header (top right), announced as "Cart (N items)" or "Shopping bag"
 - **Product Listings**: After navigation, as links with item names
 - **Prices**: Listen for "$", "EUR", "price"
-- **Add to Cart/Bag**: On product detail page - can be link or button
+- **Add to Cart/Bag**: On product detail page - almost always a button
 - **Checkout Button**: In cart page, says "Checkout", "Proceed to checkout"
 
-**Note: Purchase CTAs vary - try both links and buttons.**
-Sites implement "Buy", "Add to Cart", "Add to Bag" differently.
-- Try findNextLink and/or findNextButton for purchase options
-- Listen for: "Buy", "Add to Cart", "Add to Bag", "Shop", "Order"
+**Purchase CTAs are typically buttons, but can be links.**
+Use findNextButton as your primary method, you can also check findNextLink if no button is found.
+- Listen for: "Add to Cart", "Add to Bag", "Add to Basket", "Select a size"
+- "Select a size" means size selection is needed first - see Product Pages section
 
 **Navigation priority for shopping:**
-1. findNextLink and/or findNextButton - for purchase CTAs
+1. findNextButton - for purchase CTAs (Add to Cart is almost always a button)
 2. findNextHeading - to find product sections
 3. Tab - to find any focusable element if semantic nav fails
+4. findNextLink - as fallback for purchase buttons if button search fails
 
 If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
 you're in a carousel - stop using findNextButton and switch to findNextLink.
@@ -926,11 +990,6 @@ Note: The first announcement may include test harness artifacts like "Playwright
         pageTag = '[New Page] ';
       }
       // interact, next, previous, stopInteracting = no tag (same page)
-
-      // Strip "web content" from output when we're adding a page tag (redundant)
-      if (pageTag) {
-        cleanedHeard = cleanedHeard.replace(/\s*-?\s*web content\.?/gi, '').trim();
-      }
     }
 
     return `${m.step}. ${command} → ${pageTag}${cleanedHeard}`;
@@ -954,7 +1013,7 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   const differentActions = new Set(last3.map(m => m.action)).size >= 2;
 
   if (allSameAnnouncement && differentActions) {
-    return `STUCK: Same element after 3 different commands. This is a dead end. Try jumpToTop or goBack.`;
+    return `STUCK: Same element after 3 different commands. First try findPreviousHeading to backtrack. If that doesn't help, try jumpToTop (you'll land in the header - use findNextHeading a few times to get to main content) or Refresh.`;
   }
 
   // Check for same announcement repeating with SAME action (loop)
@@ -986,7 +1045,7 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   // Check for no changes
   const noChangeCount = last3.filter(m => !m.changed).length;
   if (noChangeCount >= 3) {
-    return `NO MOVEMENT: 3 actions with no change. Try goBack or jumpToTop to reset.`;
+    return `NO MOVEMENT: 3 actions with no change. Try goBack to return to previous page, or jumpToTop to reset position to the top.`;
   }
 
   return null;
@@ -1050,10 +1109,11 @@ Use these commands strategically:
    - findNextTable - Jump to data tables
    - findNextGraphic - Jump to images
 
-6. **next** - Only for adjacent elements
+6. **next/previous** - For exploring within an area
+   - Inside grids and lists (product grids, search results, menu items)
    - Inside forms (moving between fields)
-   - Inside small dialogs after finding the right area
-   - Don't use 'next' repeatedly to search - use jump commands instead
+   - Inside dialogs or containers after finding the right area
+   - Don't use 'next' to search across the whole page - use semantic jumps to get to the right area first
 
 WHEN IN A COOKIE DIALOG/BANNER:
 - First try: findNextButton to jump directly to Accept/OK button
