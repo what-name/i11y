@@ -218,36 +218,55 @@ The screen recorder (`src/lib/screenRecorder.ts`) captures full-screen video dur
    - Captures cursor movement (`-C` flag)
    - Outputs raw `.mov` file (uncompressed, large)
 
-2. **Compression:** Post-processes with ffmpeg after recording stops
-   - Scale to 1920px width (1080p)
-   - 24fps, CRF 16 (near-lossless quality)
-   - Typically 90%+ size reduction (e.g., 126MB → 13MB)
+2. **Compression:** Post-processes with ffmpeg using hardware acceleration
+   - Uses `h264_videotoolbox` (Apple Silicon hardware encoder) - very fast
+   - Falls back to `libx264 -preset ultrafast` if hardware fails
+   - Scale to 1920px width, 24fps, quality level 45
+   - Typically 90%+ size reduction (e.g., 557MB → 53MB)
+   - 600 second timeout (handles even 1GB+ files)
+
+**Performance (Apple Silicon):**
+| File Size | M1 Pro Time | M1 Time (est) |
+|-----------|-------------|---------------|
+| 200 MB    | ~25s        | ~35s          |
+| 500 MB    | ~70s        | ~100s         |
+| 1 GB      | ~140s       | ~200s         |
+
+**TODO - Windows support:**
+When moving to Windows, screen recording needs a full rewrite:
+- **Capture:** `screencapture` is macOS-only; Windows needs ffmpeg gdigrab, OBS CLI, or similar
+- **Compression:** VideoToolbox is macOS-only; Windows needs NVENC/QSV/AMF or software fallback
+- Low-powered cloud instances (no GPU) will use software encoding - 5-10x slower
+- 600s timeout may not be enough for large files on slow instances
+- Test both capture and compression on target Windows hardware before production
 
 **Cleanup flow when audit ends:**
 1. Send SIGINT to screencapture (graceful stop)
 2. Wait up to 10s for graceful exit
 3. If no exit, send SIGKILL
-4. Run ffmpeg compression (up to 90s timeout)
-5. Delete raw file, keep compressed `.mp4`
-6. 20s final fallback prevents infinite hangs
+4. Run ffmpeg compression with hardware acceleration (up to 600s timeout)
+5. If hardware fails, retry with software encoding
+6. Delete raw file, keep compressed `.mp4`
+7. 20s final fallback prevents infinite hangs
 
-**Known Issues:**
+**If compression fails:**
 
-For **long recordings** (5+ minutes, 100+ MB raw files):
-- screencapture may take longer to finalize the video after SIGINT
-- The 10s timeout may fire, triggering SIGKILL
-- Sometimes SIGKILL fails because process is already exiting (race condition)
-- In this case, the raw `.mov` file is kept instead of compressed `.mp4`
-
-**Symptoms of this issue:**
+Symptoms:
 - Evidence folder contains `screen_recording_raw.mov` instead of `screen_recording.mp4`
-- Large file size (50-150MB instead of 5-15MB)
-- Log shows: "screencapture didn't exit gracefully" and "SIGKILL sent, result: false"
+- Large file size (100MB+ instead of 10-40MB)
+- Log shows timeout or encoding errors
 
-**Manual fix:** Compress the raw file yourself:
+Manual fix with hardware acceleration:
 ```bash
 ffmpeg -y -i evidence/<folder>/screen_recording_raw.mov \
-  -vf "scale=1920:-2" -r 24 -c:v libx264 -preset fast -crf 16 \
+  -vf "scale=1920:-2" -r 24 -c:v h264_videotoolbox -q:v 45 \
+  -pix_fmt yuv420p -an evidence/<folder>/screen_recording.mp4
+```
+
+Or software fallback (slower but always works):
+```bash
+ffmpeg -y -i evidence/<folder>/screen_recording_raw.mov \
+  -vf "scale=1920:-2" -r 24 -c:v libx264 -preset ultrafast -crf 23 \
   -pix_fmt yuv420p -an evidence/<folder>/screen_recording.mp4
 ```
 

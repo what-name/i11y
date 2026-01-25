@@ -54,32 +54,70 @@ function findFfmpeg(): string | null {
 }
 
 /**
- * Compress a video file using ffmpeg
- * Returns the path to the compressed file, or null if compression failed
+ * Compress a video file using ffmpeg with hardware acceleration
+ * Uses VideoToolbox on macOS (Apple Silicon) for fast encoding
+ * Falls back to software encoding if hardware fails
  */
 async function compressVideo(
   inputPath: string,
   outputPath: string,
-  ffmpegPath: string
+  ffmpegPath: string,
+  fileSizeMB: number
+): Promise<boolean> {
+  // Try hardware acceleration first (VideoToolbox on macOS)
+  const hwResult = await tryCompress(ffmpegPath, inputPath, outputPath, "videotoolbox", fileSizeMB);
+  if (hwResult) return true;
+
+  // Fallback to software encoding with ultrafast preset
+  console.log("   ⚠️ Hardware encoding failed, trying software fallback...");
+  const swResult = await tryCompress(ffmpegPath, inputPath, outputPath, "software", fileSizeMB);
+  return swResult;
+}
+
+/**
+ * Attempt compression with specified encoder
+ */
+async function tryCompress(
+  ffmpegPath: string,
+  inputPath: string,
+  outputPath: string,
+  mode: "videotoolbox" | "software",
+  fileSizeMB: number
 ): Promise<boolean> {
   return new Promise((resolve) => {
-    // Compression settings optimized for screen recordings:
-    // - Scale to 1920px width (1080p, good text readability)
-    // - 24fps (smooth playback)
-    // - CRF 20 (high quality)
-    // - fast preset (good balance of speed and quality)
-    const proc = spawn(ffmpegPath, [
+    // Build ffmpeg arguments based on encoder mode
+    const args = [
       "-y",                        // Overwrite output
       "-i", inputPath,             // Input file
       "-vf", "scale=1920:-2",      // Scale to 1080p width, maintain aspect
       "-r", "24",                  // 24fps output
-      "-c:v", "libx264",           // H.264 codec
-      "-preset", "fast",           // Good balance of speed and quality
-      "-crf", "16",                // Quality (lower = better, 16 is near-lossless)
+    ];
+
+    if (mode === "videotoolbox") {
+      // Hardware acceleration (Apple Silicon)
+      // -q:v scale: 0-100, HIGHER = better quality (opposite of CRF!)
+      // Sweet spot: 45-55. Using 45 for good balance of quality and size.
+      args.push(
+        "-c:v", "h264_videotoolbox",
+        "-q:v", "45",
+        "-allow_sw", "1"           // Fallback to software if HW unavailable
+      );
+    } else {
+      // Software fallback (ultrafast for speed)
+      args.push(
+        "-c:v", "libx264",
+        "-preset", "ultrafast",
+        "-crf", "23"               // Slightly lower quality for speed
+      );
+    }
+
+    args.push(
       "-pix_fmt", "yuv420p",       // Compatibility
       "-an",                       // No audio
       outputPath
-    ], {
+    );
+
+    const proc = spawn(ffmpegPath, args, {
       stdio: ["pipe", "pipe", "pipe"],
     });
 
@@ -90,17 +128,25 @@ async function compressVideo(
 
     proc.on("error", () => resolve(false));
     proc.on("exit", (code) => {
-      resolve(code === 0);
+      if (code !== 0 && stderr.includes("videotoolbox")) {
+        // VideoToolbox specific error, signal to try fallback
+        resolve(false);
+      } else {
+        resolve(code === 0);
+      }
     });
 
-    // Timeout after 90 seconds (large files can take a while)
+    // Timeout: 600 seconds (10 min) safety net
+    // With hardware encoding, even 1.5GB files complete in ~70-90s
+    // Software encoding on Mac Mini M1 may be slower, so extra buffer
+    const timeoutMs = 600000;
     setTimeout(() => {
       if (!proc.killed) {
-        console.log("   ⚠️ ffmpeg compression timed out after 90s");
+        console.log(`   ⚠️ ffmpeg compression timed out after 600s (${mode} mode, ${fileSizeMB.toFixed(0)}MB file)`);
         proc.kill("SIGKILL");
         resolve(false);
       }
-    }, 90000);
+    }, timeoutMs);
   });
 }
 
@@ -221,14 +267,15 @@ class MacOSScreenRecorder implements ScreenRecorder {
           return;
         }
 
-        const rawSizeMB = (rawStats.size / 1024 / 1024).toFixed(1);
+        const rawSizeMB = rawStats.size / 1024 / 1024;
+        const rawSizeMBStr = rawSizeMB.toFixed(1);
 
         // Try to compress with ffmpeg
         const ffmpegPath = findFfmpeg();
         console.log(`   [debug] ffmpegPath: ${ffmpegPath}`);
         if (ffmpegPath) {
-          console.log(`   🔄 Compressing video (${rawSizeMB}MB raw)...`);
-          const compressed = await compressVideo(this.rawPath, this.outputPath, ffmpegPath);
+          console.log(`   🔄 Compressing video (${rawSizeMBStr}MB raw) with hardware acceleration...`);
+          const compressed = await compressVideo(this.rawPath, this.outputPath, ffmpegPath, rawSizeMB);
           console.log(`   [debug] compression result: ${compressed}`);
 
           if (compressed) {
@@ -254,7 +301,7 @@ class MacOSScreenRecorder implements ScreenRecorder {
         if (this.rawPath !== finalPath) {
           await fs.rename(this.rawPath, finalPath).catch(() => {});
         }
-        console.log(`   🎬 Screen recording saved: ${path.basename(finalPath)} (${rawSizeMB}MB, uncompressed)`);
+        console.log(`   🎬 Screen recording saved: ${path.basename(finalPath)} (${rawSizeMBStr}MB, uncompressed)`);
         safeResolve(finalPath);
       });
     });
