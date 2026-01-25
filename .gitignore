@@ -14,6 +14,7 @@ node_modules/
 evidence/
 .env
 test-results/
+logs/
 
 # random
 
