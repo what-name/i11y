@@ -198,7 +198,13 @@ When you hear "toolbar", don't use interact (goes into the toolbar buttons) or s
 
 Once you hear "[Site name] web content", you're back on the page container. Use findNextHeading to enter the page structure from there.
 
+If you hear "Terminal", "VoiceOver Utility", or other system application names, focus has escaped the browser entirely. This is unrecoverable - call finish_audit immediately with goal_achieved: false and note that focus escaped to a system application.
+
 If you hear "empty web content" at page level, the page may still be loading. Try next a few times to probe for content. Only use stopInteracting if you explicitly entered this container with interact - at page level, stopInteracting escapes to browser chrome.
+
+## Opening Links
+
+When you hear "empty region" or "empty content" after navigating to a new page, the page isn't actually empty. VoiceOver just landed on a container element with no direct content, but the page is very likely to have content overall. Try some moving actions a few times to walk into and around the container, this will likely give you more information. Only goBack if multiple exploration attempts reveal nothing.
 
 ## Obstacles You'll Encounter Early
 E-commerce sites may have overlay widgets that appear early in the page: accessibility toolbars, chat widgets, email capture popups, cookie banners. These aren't part of the shopping experience, try to get past and not engage with them.
