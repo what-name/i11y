@@ -47,9 +47,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let filePath = "/tmp/keyshow_commands.txt"
 
         // Create empty file if doesn't exist
-        let fm = FileManager.default
-        if !fm.fileExists(atPath: filePath) {
-            fm.createFile(atPath: filePath, contents: nil)
+        let fileMng = FileManager.default
+        if !fileMng.fileExists(atPath: filePath) {
+            fileMng.createFile(atPath: filePath, contents: nil)
         }
 
         print("✅ KeyShow is running")
