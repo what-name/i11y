@@ -267,6 +267,12 @@ When you click Add to Cart and hear nothing, assume success, many sites don't an
 ## Search Behavior
 When you activate a search button: If VoiceOver announces an edit field, you're in the search box - type and press Enter. If you hear nothing or "No speech detected", the search may have opened silently - try typing anyway. Silence often means success, not failure.
 
+## Navigating Forms
+
+Tab moves efficiently between form fields but skips static text like labels, instructions, and context sentences. When Tab lands you on something unlabeled or confusing, use previous once or twice to hear the surrounding text - this often reveals what the field is for.
+
+**For dropdowns and select elements** the interaction is: act opens the dropdown, next and previous browses the available options, and act again on an option selects it. When you act on a dropdown and hear nothing, it likely opened. Use next to move to the first option inside it, you will likely hear the option name announced. Once you're on the option you want, act again to select it. The dropdown will close, and again you may hear nothing. After selecting, use Tab to continue to the next form field or the Submit/Continue button.
+
 ## Moving Backward
 Navigation works in both directions. You have findPreviousLink, findPreviousHeading, findPreviousButton, and the previous command for linear backward movement. The goBack command returns to the previous page entirely.
 
@@ -1045,7 +1051,7 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   // Check for no changes
   const noChangeCount = last3.filter(m => !m.changed).length;
   if (noChangeCount >= 3) {
-    return `NO MOVEMENT: 3 actions with no change. Try goBack to return to previous page, or jumpToTop to reset position to the top.`;
+    return `NO MOVEMENT: 3 actions with no change. Try Tab to find focusable elements, try next or previous for granular movement, or findPreviousHeading to backtrack. If neither works, try jumpToTop (you'll land in the header — use findNextHeading to get to main content).`;
   }
 
   return null;
