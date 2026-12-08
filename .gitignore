@@ -1,21 +1,19 @@
-# Python-generated files
-__pycache__/
-*.py[oc]
-build/
-dist/
-wheels/
-*.egg-info
-
-# Virtual environments
-.venv
+# Dependencies
 node_modules/
 
-# i11y Specific
-evidence/
+# Environment & local secrets
 .env
+.env.local
+.env.*.local
+
+# Audit outputs & runtime artifacts
+evidence/
 test-results/
 logs/
 
-# random
+# Local AI agent config
+CLAUDE.local.md
+.claude/settings.local.json
 
+# OS files
 .DS_Store
