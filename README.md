@@ -1,323 +1,208 @@
-# i11y - AI-Driven Accessibility Auditor
+# i11y
 
-Intelligent Accessibility. International Compliance.
+**Development Preview** — An AI accessibility testing agent that navigates live websites through **real macOS VoiceOver** (no DOM peeking), paired with a multi-page **Axe-core** static scanner that generates English/German PDF reports alongside Markdown and JSON output.
 
-## Project Overview
+> [!NOTE]
+> **Status: Mid-development preview.** Both the static scanner and the VoiceOver agent work end-to-end on real websites, but the AI agent is an active research/prototype harness — it still hits focus traps and toolbar escapes on complex sites and needs further prompt/recovery iteration before relying on it in production.
 
-**i11y** is an automated accessibility auditing system with two modes:
+## Demos
 
-1. **Axe Quick-Scan** (`bun run axe <url>`) — Fast static analysis using axe-core, crawls up to 50 pages, generates human-readable reports. Supports **localized reports** (English, German).
+*Demo recordings of multiple real-world VoiceOver navigation scenarios (with KeyShow keystroke overlay) will be embedded here shortly.*
 
-2. **AI Agent Audit** (`bun run audit`) — Deep testing using a real screen reader (VoiceOver via Guidepup), LLM-driven navigation, catches the ~60% of issues that static tools miss.
+---
 
-## Current Focus: Defense Mode
+## Why This Exists
 
-**Defense Mode** proves websites ARE accessible for ADA lawsuit response. The agent completes real tasks (checkout, login, form submission) to generate evidence that a blind user can use the site.
+Automated static scanners (`axe-core`, Lighthouse, WAVE) only inspect the DOM — they miss the majority of real screen-reader failures like broken focus order, silent modals, unreachable controls, and confusing keyboard traps.
 
-```bash
-# Defense audit - prove site works
-AUDIT_URL="https://shop.com" AUDIT_MODE="defense" AUDIT_GOAL="checkout" \
-ALLEGATIONS="Cannot add items to cart, checkout is inaccessible" \
-bun run audit
-```
+`i11y` was originally built around real-world ADA web accessibility testing (including **defense mode**, where the agent attempts to complete a concrete user task such as checkout to verify whether a blind screen-reader user can actually use a flow), and also works as a general-purpose accessibility auditor.
 
-## Quick Start
+The core constraint in agent mode is strict: **the LLM never sees the DOM or a screenshot**. Its only input is what VoiceOver actually speaks (`spokenPhraseLog`), and its only output is keyboard/VoiceOver commands.
 
-```bash
-# Install dependencies
-bun install
-
-# Fast static scan (no screen reader needed)
-bun run axe apple.com --max-pages 20
-
-# Generate German report
-bun run axe nordcloud.com --lang de
-
-# Deep AI audit (requires macOS + VoiceOver enabled)
-AUDIT_URL="https://example.com" bun run audit
-
-# Defense mode
-AUDIT_URL="https://shop.com" AUDIT_MODE="defense" AUDIT_GOAL="checkout" \
-ALLEGATIONS="1. Cannot add items to cart 2. Checkout inaccessible" \
-bun run audit
-```
-
-### Environment Variables
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `AUDIT_URL` | Target URL (required) | - |
-| `AUDIT_GOAL` | Task: explore, checkout, login, form, search | explore |
-| `AUDIT_MODE` | Mode: audit, defense, vpat | audit |
-| `MAX_STEPS` | Maximum navigation steps | 100 |
-| `ALLEGATIONS` | Lawsuit allegations to test (defense mode) | - |
-| `SITE_CONTEXT` | Optional site description for agent context | - |
-| `CEREBRAS_API_KEY` | API key (in .env file) | Required |
+---
 
 ## Architecture
 
 ```
-┌───────────────────────────────────────────────────────────────┐
-│                         i11y                                  │
-├───────────────────────────┬───────────────────────────────────┤
-│     Axe Quick-Scan        │       AI Agent Audit              │
-│     (bun run axe)         │       (bun run audit)             │
-├───────────────────────────┼───────────────────────────────────┤
-│ • Crawls sitemap + DOM    │ • Real VoiceOver screen reader    │
-│ • Axe-core analysis       │ • Two-phase Thinking→Executor LLM │
-│ • WCAG categorization     │ • Keyboard-only navigation        │
-│ • ~40% issue detection    │ • ~95% issue detection            │
-└───────────────────────────┴───────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────┐
+│                                 i11y                                 │
+├─────────────────────────────────┬────────────────────────────────────┤
+│       Axe Quick-Scan            │        AI VoiceOver Agent          │
+│       (bun run axe)             │        (bun run audit)             │
+├─────────────────────────────────┼────────────────────────────────────┤
+│ • Playwright Chromium crawler   │ • Playwright WebKit + macOS VO     │
+│ • Sitemap + BFS DOM discovery   │ • Real VoiceOver via Guidepup fork │
+│ • Cookie banner dismissal       │ • Zero DOM access (audio only)     │
+│ • Axe-core WCAG 2.1 AA scan     │ • Two-phase Thinking -> Executor   │
+│ • Duplicate titles, redundant   │ • Any OpenAI-compatible LLM API    │
+│   links & optional link check   │ • Optional KeyShow + MP4 recording │
+│ • EN / DE PDF, Markdown, JSON   │ • Full interaction log & findings  │
+└─────────────────────────────────┴────────────────────────────────────┘
 ```
 
-### Tech Stack
-- **Runtime:** Bun (Node.js ES Modules)
-- **Browser:** Playwright (WebKit for macOS)
-- **Static Analysis:** @axe-core/playwright
-- **Screen Reader:** @guidepup/guidepup (real VoiceOver)
-- **LLM:** Cerebras Cloud SDK (Qwen 3 235B)
-- **Architecture:** Two-phase Thinking→Executor pattern
+### Two-Phase Agent Loop (`src/audit.spec.ts`)
 
-## Output Reports
+Each step separates reasoning from tool execution:
 
-**Axe Mode** generates in `evidence/<domain>_axe_<timestamp>/`:
-- `report.pdf` — Professional PDF report
-- `report.md` — Human-readable Markdown
-- `report.json` — Structured data
-- `raw/pages.jsonl` — Per-page raw axe output
+```
+VoiceOver spokenPhraseLog
+        │
+        ▼
+1. THINKING CALL  (temp 0.7, no tools)
+   Full VoiceOver mental-model prompt + cleaned history + stuck warnings
+   Outputs reasoning ending with:  DECISION: [action]
+        │
+        ▼
+2. EXECUTOR CALL  (temp 0.1, tool_choice: "required")
+   Maps the decision to one tool call:
+   navigate(...) | type_text(...) | report_finding(...) | finish_audit(...)
+        │
+        ▼
+3. Guidepup executes real VoiceOver keyboard command
+   Logs hearing + reasoning + action to evidence/<domain>_<timestamp>/
+```
 
-**Agent Mode** generates in `evidence/<domain>_<timestamp>/`:
-- `interaction_log.md` — Step-by-step audit trail
-- `agent_issues.json` — Reported accessibility issues
-- `video/` — Screen recording of the audit
+---
 
-## macOS Setup (Required for AI Agent)
+## What Works vs. Work in Progress
 
-### 1. Install Dependencies
+**Working today:**
+- **Axe Quick-Scan (`bun run axe`):** Multi-page crawl (sitemap + BFS), cookie banner dismissal, WCAG 2.1 AA categorization, duplicate page titles, redundant adjacent links, optional `--check-links` broken-link checker, localized English/German `report.pdf` (core WCAG, recommendations, passes, and methodology sections), plus English `report.md`, `report.json`, and `raw/pages.jsonl`.
+- **VoiceOver AI Agent (`bun run audit`):** Real macOS VoiceOver control via a muted/low-latency `@guidepup/guidepup` fork, configurable OpenAI-compatible LLM client (defaults to OpenRouter + `deepseek/deepseek-v4.1-flash`), full un-truncated interaction logs (`interaction_log.md`, `findings.json`, `full_llm_context.json`), and macOS full-screen recording with `ffmpeg` VideoToolbox compression.
+- **KeyShow overlay (`KeyShow` / `keyShow.swift` + `osascript-shim.sh`):** Transparent floating macOS HUD that displays intercepted AppleScript/VoiceOver keystrokes during recordings.
+
+**WIP / known limitations:**
+- **macOS only for AI agent mode** (Playwright WebKit + macOS VoiceOver + `screencapture`). Axe Quick-Scan is cross-platform.
+- **VoiceOver Rotor (`VO+U`) and landmark jumps** are not yet implemented.
+- **Recovery on complex sites** can still loop on browser toolbar escapes, custom carousels, or poorly labeled overlays.
+- **Text entry** falls back to `page.keyboard.type()` because `voiceOver.type()` is unreliable in WebKit.
+- **Two LLM calls per step** (Thinking + Executor); collapsing to direct decision parsing is an open optimization.
+
+---
+
+## Quick Start
+
+### Prerequisites
+
+- [Bun](https://bun.sh/) (or Node.js >= 20)
+- **For Axe Quick-Scan only:** macOS, Linux, or Windows (no LLM API key needed)
+- **For AI VoiceOver Agent:** macOS with VoiceOver enabled + an OpenAI-compatible API key (OpenRouter recommended)
+
+### 1. Install Dependencies & Browsers
 
 ```bash
 bun install
-npx @guidepup/setup  # Grants accessibility permissions
+bunx playwright install chromium webkit
 ```
 
-### 2. Enable VoiceOver AppleScript Control
-
-**Critical on macOS 15+ (Sequoia):**
-
-1. Open **VoiceOver Utility** (Cmd+F5 to start VoiceOver, then VO+F8)
-2. Go to **General** tab
-3. Check **"Allow VoiceOver to be controlled with AppleScript"**
-4. Close VoiceOver Utility
-5. Restart VoiceOver (Cmd+F5 twice)
-
-### 3. Run Your First Audit
+### 2. Run Axe Quick-Scan (No API Key or Screen Reader Needed)
 
 ```bash
-AUDIT_URL="https://example.com" bun run audit
+# English report (PDF + Markdown + JSON)
+bun run axe https://example.com --max-pages 10
+
+# German report
+bun run axe https://example.com --max-pages 10 --lang de
+
+# Include broken link checks (slower)
+bun run axe https://example.com --max-pages 10 --check-links
 ```
 
-### Troubleshooting
+Output is saved to `evidence/<domain>_axe_<timestamp>/`.
 
-| Issue | Solution |
-|-------|----------|
-| Test hangs at "Running 1 test" | Kill VoiceOver in Activity Monitor, restart |
-| VoiceOver commands slow | Check VoiceOver not in zombie state |
-| No speech detected | Ensure AppleScript control is enabled |
+### 3. Configure & Run the AI VoiceOver Agent (macOS)
 
-## KeyShow: Keystroke Visualizer for Legal Evidence
-
-For ADA defense cases, KeyShow displays captured keyboard events on screen during audit recordings, proving the AI agent uses actual keyboard commands.
-
-### Quick Setup
+1. Copy `.env.example` to `.env` and set your LLM provider:
 
 ```bash
-# Compile and install
+cp .env.example .env
+```
+
+```env
+LLM_API_KEY=your_openrouter_or_provider_key
+LLM_BASE_URL=https://openrouter.ai/api/v1
+MODEL_ID=deepseek/deepseek-v4.1-flash
+```
+
+Any OpenAI-compatible chat completions endpoint works (OpenRouter, OpenAI, Cerebras, local vLLM/Ollama, etc.).
+
+2. Grant Guidepup accessibility permissions and enable VoiceOver AppleScript control:
+
+```bash
+bun run setup:mac
+```
+
+Then open **VoiceOver Utility** (`Cmd+F5` to start VoiceOver, then `VO+F8`) → **General** → check **"Allow VoiceOver to be controlled with AppleScript"**, and restart VoiceOver (`Cmd+F5` twice).
+
+3. Run an audit:
+
+```bash
+# General exploration audit
+AUDIT_URL="https://example.com" MAX_STEPS="30" bun run audit
+
+# Task-focused defense mode (complete a specific user journey)
+AUDIT_URL="https://apple.com" AUDIT_MODE="defense" \
+TASK="Add MacBook Pro to bag" MAX_STEPS="50" bun run audit
+```
+
+> **Keyboard layout note:** VoiceOver's repeat-last-phrase shortcut defaults to `VO_REPEAT_KEY="Control+Option+z"` (US QWERTY). On German QWERTZ keyboards, set `VO_REPEAT_KEY="Control+Option+y"`.
+
+### 4. Optional: KeyShow Keystroke Overlay (macOS)
+
+`KeyShow` renders live VoiceOver key combos on screen during recordings by intercepting Guidepup's `osascript` calls. A prebuilt Apple Silicon (`arm64`) binary is included, or recompile from `keyShow.swift`:
+
+```bash
+# Optional rebuild (required on Intel Macs)
 swiftc keyShow.swift -o KeyShow
+
+# Install osascript shim
 chmod +x osascript-shim.sh
-sudo ln -sf $(pwd)/osascript-shim.sh /usr/local/bin/osascript
+sudo ln -sf "$(pwd)/osascript-shim.sh" /usr/local/bin/osascript
 sed -i '' 's|"/usr/bin/osascript"|"osascript"|g' node_modules/@guidepup/guidepup/lib/macOS/runAppleScript.js
-```
 
-### Usage
-
-```bash
-# Terminal 1: Start KeyShow
+# Terminal 1: start overlay
 ./KeyShow
 
-# Terminal 2: Run audit
+# Terminal 2: run audit
 AUDIT_URL="https://example.com" bun run audit
 ```
 
-### Auto-Start on Mac Mini (LaunchAgent)
+For running VoiceOver on a headless Mac Mini with an HDMI dummy plug, see [docs/HEADLESS_MAC_SETUP.md](docs/HEADLESS_MAC_SETUP.md).
 
-For headless Mac Mini setups, configure KeyShow to start automatically on login:
+---
 
-```bash
-# Create LaunchAgent plist
-cat > ~/Library/LaunchAgents/com.i11y.keyshow.plist << 'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>Label</key>
-    <string>com.i11y.keyshow</string>
-    <key>ProgramArguments</key>
-    <array>
-        <string>/path/to/i11y/KeyShow</string>
-    </array>
-    <key>RunAtLoad</key>
-    <true/>
-    <key>KeepAlive</key>
-    <true/>
-</dict>
-</plist>
-EOF
+## Setup With Claude Code / Codex
 
-# Load immediately
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.i11y.keyshow.plist
+If you want an AI coding agent to configure the environment, verify dependencies, or iterate on prompts with you, paste this into Claude Code or Codex in the repo root:
 
-# Verify running
-launchctl list | grep keyshow
+```text
+Read AGENTS.md and help me set up and run i11y on this machine.
+First verify bun, Playwright browsers, and .env (LLM_API_KEY / LLM_BASE_URL / MODEL_ID),
+run a quick `bun run axe https://example.com --max-pages 2` smoke test,
+and then walk me through any remaining macOS VoiceOver permissions needed for `bun run audit`.
 ```
 
-### Display Resolution for Mac Mini (Critical for Screen Recording)
+---
 
-Set display to **native 1080p** (not scaled). Dummy HDMI plugs often advertise 4K, causing macOS to capture at 3840×2160 even when UI is scaled to 1080p. This causes frame drops and lag in recordings.
+## Environment Variables
 
-System Settings → Displays → Select "1920 × 1080 (low resolution)" — the pixelated-looking option, not the smooth "Default" or scaled option.
+| Variable | Description | Default |
+|---|---|---|
+| `LLM_API_KEY` | OpenAI-compatible API key (`OPENROUTER_API_KEY` also accepted) | Required for `audit` |
+| `LLM_BASE_URL` | Chat completions API base URL | `https://openrouter.ai/api/v1` |
+| `MODEL_ID` | Model slug | `deepseek/deepseek-v4.1-flash` |
+| `AUDIT_URL` | Target URL | `https://example.com` |
+| `AUDIT_MODE` | `audit` or `defense` (task-completion mode) | `audit` |
+| `AUDIT_GOAL` | `explore`, `checkout`, `login`, `form`, `search`, `test_commands` | `explore` |
+| `TASK` | Specific task to complete (required when `AUDIT_MODE=defense`) | — |
+| `SITE_CONTEXT` | Optional plain-text context about the target site | — |
+| `MAX_STEPS` | Step budget | `100` |
+| `VO_REPEAT_KEY` | Initial VoiceOver repeat-phrase key combo | `Control+Option+z` |
 
-### PATH Setup for Mac Mini (Critical for SSH)
+---
 
-The osascript shim must be found before `/usr/bin/osascript`. Non-interactive SSH sessions get a minimal PATH that doesn't include `/usr/local/bin`, so Playwright/guidepup would bypass the shim.
+## License
 
-Add to `~/.zprofile` on Mac Mini:
+Copyright (C) 2025–2026 Chris.
 
-```bash
-eval "$(/opt/homebrew/bin/brew shellenv)"
-# CRITICAL: /usr/local/bin MUST be first for osascript shim
-export PATH="/usr/local/bin:/opt/homebrew/Cellar/node@22/22.21.1_4/bin:/opt/homebrew/bin:$HOME/.bun/bin:$PATH"
-```
-
-Verify it works:
-```bash
-ssh user@mac-mini "source ~/.zprofile && which osascript"
-# Should return: /usr/local/bin/osascript
-```
-
-### Screen Recording Permission (macOS)
-
-Full-screen recording (with VoiceOver cursor + KeyShow overlay) requires Screen Recording permission:
-
-1. System Settings → Privacy & Security → Screen Recording
-2. Add Terminal.app (or the app running ffmpeg)
-3. Toggle ON
-
-Without this permission, ffmpeg will fail with "Input/output error".
-
-### How Screen Recording Works
-
-The screen recorder (`src/lib/screenRecorder.ts`) captures full-screen video during audits for legal evidence.
-
-**Architecture:**
-1. **Capture:** Uses macOS built-in `screencapture -v -C` command (not ffmpeg directly)
-   - Works reliably via SSH (unlike ffmpeg which has permission issues)
-   - Captures cursor movement (`-C` flag)
-   - Outputs raw `.mov` file (uncompressed, large)
-
-2. **Compression:** Post-processes with ffmpeg using hardware acceleration
-   - Uses `h264_videotoolbox` (Apple Silicon hardware encoder) - very fast
-   - Falls back to `libx264 -preset ultrafast` if hardware fails
-   - Scale to 1920px width, 24fps, quality level 45
-   - Typically 90%+ size reduction (e.g., 557MB → 53MB)
-   - 600 second timeout (handles even 1GB+ files)
-
-**Performance (Apple Silicon):**
-| File Size | M1 Pro Time | M1 Time (est) |
-|-----------|-------------|---------------|
-| 200 MB    | ~25s        | ~35s          |
-| 500 MB    | ~70s        | ~100s         |
-| 1 GB      | ~140s       | ~200s         |
-
-**TODO - Windows support:**
-When moving to Windows, screen recording needs a full rewrite:
-- **Capture:** `screencapture` is macOS-only; Windows needs ffmpeg gdigrab, OBS CLI, or similar
-- **Compression:** VideoToolbox is macOS-only; Windows needs NVENC/QSV/AMF or software fallback
-- Low-powered cloud instances (no GPU) will use software encoding - 5-10x slower
-- 600s timeout may not be enough for large files on slow instances
-- Test both capture and compression on target Windows hardware before production
-
-**Cleanup flow when audit ends:**
-1. Send SIGINT to screencapture (graceful stop)
-2. Wait up to 10s for graceful exit
-3. If no exit, send SIGKILL
-4. Run ffmpeg compression with hardware acceleration (up to 600s timeout)
-5. If hardware fails, retry with software encoding
-6. Delete raw file, keep compressed `.mp4`
-7. 20s final fallback prevents infinite hangs
-
-**If compression fails:**
-
-Symptoms:
-- Evidence folder contains `screen_recording_raw.mov` instead of `screen_recording.mp4`
-- Large file size (100MB+ instead of 10-40MB)
-- Log shows timeout or encoding errors
-
-Manual fix with hardware acceleration:
-```bash
-ffmpeg -y -i evidence/<folder>/screen_recording_raw.mov \
-  -vf "scale=1920:-2" -r 24 -c:v h264_videotoolbox -q:v 45 \
-  -pix_fmt yuv420p -an evidence/<folder>/screen_recording.mp4
-```
-
-Or software fallback (slower but always works):
-```bash
-ffmpeg -y -i evidence/<folder>/screen_recording_raw.mov \
-  -vf "scale=1920:-2" -r 24 -c:v libx264 -preset ultrafast -crf 23 \
-  -pix_fmt yuv420p -an evidence/<folder>/screen_recording.mp4
-```
-
-This is not a critical failure - the video evidence is captured, just not compressed.
-
-### Removal
-
-```bash
-sudo rm /usr/local/bin/osascript
-rm /tmp/keyshow_commands.txt KeyShow
-launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.i11y.keyshow.plist
-rm ~/Library/LaunchAgents/com.i11y.keyshow.plist
-```
-
-## Documentation
-
-| Document | Purpose |
-|----------|---------|
-| `CLAUDE.md` | Development instructions, quick reference |
-| `ARCHITECTURE.md` | Detailed design, agent behavior analysis |
-| `docs/EAA_COMPLIANCE_GUIDE.md` | European Accessibility Act details |
-
-## Compliance Context
-
-i11y helps with compliance for:
-- **European Accessibility Act (EAA)** — Enforceable June 2025, requires WCAG 2.1 Level AA (EN 301 549)
-- **ADA Title III** — US accessibility requirements for commercial websites
-- **Section 508** — US federal agency requirements
-
-See `docs/EAA_COMPLIANCE_GUIDE.md` for detailed EAA analysis.
-
-## Roadmap
-
-**Completed:**
-- [x] Axe Quick-Scan with crawling and PDF reports
-- [x] AI Agent with VoiceOver integration
-- [x] Two-phase Thinking→Executor LLM architecture
-- [x] Defense mode with allegations support
-- [x] KeyShow keystroke visualizer
-
-**In Progress:**
-- [ ] Search-first navigation for e-commerce
-- [ ] Agent recovery optimization
-
-**Future:**
-- [ ] Vision capability for contrast/reflow testing
-- [ ] API/Queue for batch processing
-- [ ] Telegram bot interface
+Licensed under the [GNU General Public License v3.0](LICENSE).
