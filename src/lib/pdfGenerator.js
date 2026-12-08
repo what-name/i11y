@@ -179,7 +179,7 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
   const hasBrokenLinks = lawsuitRelevant?.brokenLinks?.length > 0;
   const hasRateLimited = lawsuitRelevant?.rateLimitedLinks?.length > 0;
 
-  if (hasDuplicateTitles || hasRedundantLinks || hasBrokenLinks) {
+  if (hasDuplicateTitles || hasRedundantLinks || hasBrokenLinks || hasRateLimited) {
     let duplicateTitlesHtml = '';
     if (hasDuplicateTitles) {
       let rows = '';
@@ -399,7 +399,7 @@ export function generateHtmlReport(jsonReport, locale = 'en') {
     });
     pagesHtml = `
       <section class="pages">
-        <h2>${t('report.pagesSection.title')} (${pages.length})</h2>
+        <h2>${t('report.pagesSection.title')} (${scannedPages.length})</h2>
         <table class="data-table">
           <thead>
             <tr>

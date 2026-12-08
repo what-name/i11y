@@ -164,7 +164,7 @@ export async function scanPage(page, url, options = {}) {
     // Classify the error
     let errorMsg = err.message || String(err);
     if (errorMsg.includes('net::ERR_')) {
-      errorMsg = 'Network error: ' + errorMsg.match(/net::\w+/)?.[0] || 'connection failed';
+      errorMsg = 'Network error: ' + (errorMsg.match(/net::\w+/)?.[0] || 'connection failed');
     } else if (errorMsg.includes('Timeout')) {
       errorMsg = 'Navigation timeout';
     }

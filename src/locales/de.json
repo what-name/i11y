@@ -46,7 +46,7 @@
     },
     "beyondStaticAnalysis": {
       "title": "Nicht in diesem Bericht enthalten",
-      "intro": "Dieser automatisierte Scan deckt etwa 30-40% der WCAG 2.1 AA Anforderungen ab. **Die folgenden Bereiche erfordern manuelle Tests mit assistiven Technologien und erfordern interaktive Tests mit assistiven Technologien.**",
+      "intro": "Dieser automatisierte Scan deckt etwa 30-40% der WCAG 2.1 AA Anforderungen ab. **Die folgenden Bereiche erfordern interaktive Tests mit assistiven Technologien.**",
       "pendingVerification": "Erfordert manuelle Prüfung",
       "tableHeaders": {
         "issue": "Problem",
