@@ -72,6 +72,7 @@ bun run setup:mac
 | `LLM_API_KEY` | API key for any OpenAI-compatible chat completions endpoint (also accepts `OPENROUTER_API_KEY`) | Required for `bun run audit` |
 | `LLM_BASE_URL` | OpenAI-compatible API base URL | `https://openrouter.ai/api/v1` |
 | `MODEL_ID` | Model slug at the configured endpoint | `deepseek/deepseek-v4.1-flash` |
+| `LLM_PROVIDER` | Optional comma-separated OpenRouter provider pin (disables fallbacks) | — |
 | `AUDIT_URL` | Target URL to test | `https://example.com` |
 | `AUDIT_MODE` | `audit` (general exploration) or `defense` (complete a specific `TASK`) | `audit` |
 | `AUDIT_GOAL` | `explore`, `checkout`, `login`, `form`, `search`, `test_commands` (ignored in `defense` mode) | `explore` |
