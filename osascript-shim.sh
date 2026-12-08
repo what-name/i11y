@@ -11,19 +11,25 @@ else
     SCRIPT_CONTENT=$(cat)
 fi
 
-# Debug log
-echo "[$(date +%H:%M:%S)] Script: $SCRIPT_CONTENT" >> /tmp/osascript-debug.log
+# Optional debug log (opt-in via KEYSHOW_DEBUG=1 to avoid logging unrelated osascript calls)
+debug_log() {
+    if [[ -n "${KEYSHOW_DEBUG:-}" ]]; then
+        echo "[$(date +%H:%M:%S)] $1" >> /tmp/osascript-debug.log
+    fi
+}
+
+debug_log "Script: $SCRIPT_CONTENT"
 
 # Extract "key code X using {modifiers}" patterns (handle multiline)
 # Remove newlines for easier regex matching
 SCRIPT_ONELINE="${SCRIPT_CONTENT//$'\n'/ }"
 
-echo "[$(date +%H:%M:%S)] Oneline: $SCRIPT_ONELINE" >> /tmp/osascript-debug.log
+debug_log "Oneline: $SCRIPT_ONELINE"
 
 # Match keystroke "X" pattern (single character keys)
 if [[ "$SCRIPT_ONELINE" =~ keystroke\ \"([^\"]+)\" ]]; then
     KEYSTROKE="${BASH_REMATCH[1]}"
-    echo "[$(date +%H:%M:%S)] MATCHED keystroke: $KEYSTROKE" >> /tmp/osascript-debug.log
+    debug_log "MATCHED keystroke: $KEYSTROKE"
 
     # Map special keystroke characters to readable names
     case "$KEYSTROKE" in
@@ -35,13 +41,13 @@ if [[ "$SCRIPT_ONELINE" =~ keystroke\ \"([^\"]+)\" ]]; then
         *) DISPLAY_TEXT=$(echo "$KEYSTROKE" | tr '[:lower:]' '[:upper:]') ;;  # Uppercase (bash 3 compatible)
     esac
 
-    echo "[$(date +%H:%M:%S)] Sending to file: $DISPLAY_TEXT" >> /tmp/osascript-debug.log
+    debug_log "Sending to file: $DISPLAY_TEXT"
     echo "$DISPLAY_TEXT" >> /tmp/keyshow_commands.txt
 
 # Match both "key code {X}" (braces) and "key code X" (no braces)
 elif [[ "$SCRIPT_ONELINE" =~ key\ code\ \{?([0-9]+)\}? ]]; then
     KEY_CODE="${BASH_REMATCH[1]}"
-    echo "[$(date +%H:%M:%S)] MATCHED key code: $KEY_CODE" >> /tmp/osascript-debug.log
+    debug_log "MATCHED key code: $KEY_CODE"
 
     # Extract modifiers (detect VoiceOver combo)
     HAS_CONTROL=false
@@ -216,31 +222,31 @@ elif [[ "$SCRIPT_ONELINE" =~ key\ code\ \{?([0-9]+)\}? ]]; then
     esac
 
     DISPLAY_TEXT="${MODIFIERS}${KEY}"
-    echo "[$(date +%H:%M:%S)] Sending to file: $DISPLAY_TEXT" >> /tmp/osascript-debug.log
+    debug_log "Sending to file: $DISPLAY_TEXT"
 
     # Write to file for KeyShow to read (append)
     echo "$DISPLAY_TEXT" >> /tmp/keyshow_commands.txt
 
 # Match VoiceOver native cursor commands (not keyboard simulation)
 elif [[ "$SCRIPT_ONELINE" =~ move\ right ]]; then
-    echo "[$(date +%H:%M:%S)] MATCHED VoiceOver: move right" >> /tmp/osascript-debug.log
+    debug_log "MATCHED VoiceOver: move right"
     echo "VO+Right" >> /tmp/keyshow_commands.txt
 
 elif [[ "$SCRIPT_ONELINE" =~ move\ left ]]; then
-    echo "[$(date +%H:%M:%S)] MATCHED VoiceOver: move left" >> /tmp/osascript-debug.log
+    debug_log "MATCHED VoiceOver: move left"
     echo "VO+Left" >> /tmp/keyshow_commands.txt
 
 elif [[ "$SCRIPT_ONELINE" =~ perform\ action ]]; then
-    echo "[$(date +%H:%M:%S)] MATCHED VoiceOver: perform action" >> /tmp/osascript-debug.log
+    debug_log "MATCHED VoiceOver: perform action"
     echo "VO+Space" >> /tmp/keyshow_commands.txt
 
 else
-    echo "[$(date +%H:%M:%S)] NO MATCH for key code" >> /tmp/osascript-debug.log
+    debug_log "NO MATCH for key code"
 fi
 
 # Execute the REAL osascript, passing stdin through
 if [ -t 0 ]; then
     exec /usr/bin/osascript "$@"
 else
-    echo "$SCRIPT_CONTENT" | exec /usr/bin/osascript "$@"
+    printf '%s\n' "$SCRIPT_CONTENT" | exec /usr/bin/osascript "$@"
 fi
