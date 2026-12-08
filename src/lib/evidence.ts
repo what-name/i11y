@@ -179,6 +179,9 @@ export async function saveResults(
  */
 export function detectElementType(announcement: string): string | null {
   const lower = announcement.toLowerCase();
+  if (lower.includes("not found") || lower.startsWith("[silence]") || lower.startsWith("[no change]")) {
+    return null;
+  }
   if (lower.includes("heading level") || lower.includes("heading")) return "heading";
   if (lower.includes("link")) return "link";
   if (lower.includes("button")) return "button";

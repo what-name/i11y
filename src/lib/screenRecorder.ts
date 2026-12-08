@@ -86,35 +86,33 @@ async function tryCompress(
 ): Promise<boolean> {
   return new Promise((resolve) => {
     // Build ffmpeg arguments based on encoder mode
-    // Use VFR (variable frame rate) to preserve actual frame timing
-    // This reveals dropped frames instead of hiding them with duplicates
+    // Preserve native display resolution and VFR timing for crisp UI text & overlays
     const args = [
       "-y",                        // Overwrite output
       "-i", inputPath,             // Input file
-      "-vf", "scale=1920:-2",      // Scale to 1080p width, maintain aspect
       "-vsync", "vfr",             // Variable frame rate - preserve original timing
     ];
 
     if (mode === "videotoolbox") {
       // Hardware acceleration (Apple Silicon)
-      // -q:v scale: 0-100, HIGHER = better quality (opposite of CRF!)
-      // Sweet spot: 45-55. Using 45 for good balance of quality and size.
+      // -q:v scale: 0-100, HIGHER = better quality (80 keeps crisp UI/text)
       args.push(
         "-c:v", "h264_videotoolbox",
-        "-q:v", "45",
+        "-q:v", "80",
         "-allow_sw", "1"           // Fallback to software if HW unavailable
       );
     } else {
-      // Software fallback (ultrafast for speed)
+      // Software fallback (high quality for crisp screen text)
       args.push(
         "-c:v", "libx264",
-        "-preset", "ultrafast",
-        "-crf", "23"               // Slightly lower quality for speed
+        "-preset", "fast",
+        "-crf", "16"
       );
     }
 
     args.push(
       "-pix_fmt", "yuv420p",       // Compatibility
+      "-movflags", "+faststart",   // Stream/autoplay friendly for web/GitHub
       "-an",                       // No audio
       outputPath
     );
@@ -274,11 +272,11 @@ class MacOSScreenRecorder implements ScreenRecorder {
         const rawSizeMB = rawStats.size / 1024 / 1024;
         const rawSizeMBStr = rawSizeMB.toFixed(1);
 
-        // Try to compress with ffmpeg
-        const ffmpegPath = findFfmpeg();
-        console.log(`   [debug] ffmpegPath: ${ffmpegPath}`);
+        // Try to compress with ffmpeg unless COMPRESS_VIDEO=false
+        const skipCompression = process.env.COMPRESS_VIDEO === "false";
+        const ffmpegPath = skipCompression ? null : findFfmpeg();
         if (ffmpegPath) {
-          console.log(`   🔄 Compressing video (${rawSizeMBStr}MB raw) with hardware acceleration...`);
+          console.log(`   🔄 Compressing video (${rawSizeMBStr}MB raw) with high-quality H.264...`);
           const compressed = await compressVideo(this.rawPath, this.outputPath, ffmpegPath, rawSizeMB);
           console.log(`   [debug] compression result: ${compressed}`);
 

@@ -44,8 +44,18 @@ const LLM_API_KEY =
   process.env.OPENROUTER_API_KEY ||
   "";
 const MODEL_ID = process.env.MODEL_ID || "deepseek/deepseek-v4.1-flash";
+const LLM_PROVIDER = (process.env.LLM_PROVIDER || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
 const MAX_TOKENS = parseInt(process.env.MAX_TOKENS || "1500");
 const VO_REPEAT_KEY = process.env.VO_REPEAT_KEY || "Control+Option+z";
+
+// OpenRouter provider pinning (only sent when LLM_PROVIDER is explicitly set)
+const PROVIDER_OPTIONS =
+  LLM_PROVIDER.length > 0
+    ? { provider: { order: LLM_PROVIDER, allow_fallbacks: false } }
+    : {};
 
 if (!LLM_API_KEY) {
   throw new Error(
@@ -201,7 +211,7 @@ test.describe("Accessibility Audit", () => {
       console.log(`📋 Task: ${TASK}`);
     }
     console.log(`📊 Max steps: ${MAX_STEPS}`);
-    console.log(`🤖 Model: ${MODEL_ID} (${LLM_BASE_URL})`);
+    console.log(`🤖 Model: ${MODEL_ID} (${LLM_BASE_URL}${LLM_PROVIDER.length ? `, provider: ${LLM_PROVIDER.join(",")}` : ""})`);
     console.log(`📁 Evidence: ${evidencePath}`);
     console.log(`${"=".repeat(60)}\n`);
 
@@ -522,8 +532,9 @@ Examples:
           messages: thinkingMessages as any,
           temperature: 0.7,
           max_tokens: MAX_TOKENS,
+          ...PROVIDER_OPTIONS,
           // NO tools - model outputs text with DECISION: X
-        });
+        } as any);
 
         if (thinkingCompletion?.error?.message) {
           throw new Error(thinkingCompletion.error.message);
@@ -588,7 +599,8 @@ Examples:
             tools: TOOLS as any,
             tool_choice: "required",  // MUST call a tool
             temperature: 0.1,  // Low - just execute, don't be creative
-          });
+            ...PROVIDER_OPTIONS,
+          } as any);
         } catch (firstErr: any) {
           // Some OpenAI-compatible providers reject tool_choice: "required" with HTTP 400
           if (firstErr?.status === 400) {
@@ -598,7 +610,8 @@ Examples:
               tools: TOOLS as any,
               tool_choice: "auto",
               temperature: 0.1,
-            });
+              ...PROVIDER_OPTIONS,
+            } as any);
           } else {
             throw firstErr;
           }
