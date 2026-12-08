@@ -9,7 +9,14 @@
 
 Four live macOS VoiceOver runs (Apple MacBook Pro configurator, IKEA BILLY bookcase → Add to Bag, Wikipedia live search, and MDN Web Docs ARIA modal search) — **zero DOM access**, real keyboard shortcuts shown via KeyShow, and live VoiceOver captions bottom-left:
 
+![i11y live macOS VoiceOver agent navigating Apple, IKEA, Wikipedia, and MDN](https://github.com/what-name/i11y/releases/download/demo-assets/i11y_demo_reel.gif)
+
+<details>
+<summary>Full-resolution MP4 version (49s, with playback controls)</summary>
+
 https://github.com/user-attachments/assets/df492b41-c1ba-4527-8cff-0b6620366d5b
+
+</details>
 
 ---
 
