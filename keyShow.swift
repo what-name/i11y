@@ -6,39 +6,67 @@ import Foundation
 // Visualizes actual keyboard events during screen-reader sessions
 
 let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
 let delegate = AppDelegate()
 app.delegate = delegate
 
 class AppDelegate: NSObject, NSApplicationDelegate {
     var window: NSWindow!
+    var pillView: NSView!
     var textField: NSTextField!
     var workItem: DispatchWorkItem?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // Window Setup: Transparent, floating, ignores mouse events
+        let winWidth: CGFloat = 1100
+        let winHeight: CGFloat = 180
+
         window = NSWindow(
-            contentRect: NSRect(x: 100, y: 100, width: 800, height: 150),
+            contentRect: NSRect(x: 0, y: 0, width: winWidth, height: winHeight),
             styleMask: [.borderless],
             backing: .buffered,
             defer: false
         )
-        window.level = .floating
+        window.level = .statusBar
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.backgroundColor = .clear
         window.isOpaque = false
+        window.hasShadow = false
         window.ignoresMouseEvents = true
+        window.alphaValue = 0.0
 
-        // Text setup
-        textField = NSTextField(frame: window.contentView!.bounds)
+        // Centered container pill so keys pop cleanly over both light and dark pages
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: winWidth, height: winHeight))
+        container.wantsLayer = true
+
+        pillView = NSView(frame: NSRect(x: 200, y: 20, width: 700, height: 140))
+        pillView.wantsLayer = true
+        pillView.layer?.backgroundColor = NSColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 0.88).cgColor
+        pillView.layer?.cornerRadius = 28
+        pillView.layer?.borderWidth = 2.5
+        pillView.layer?.borderColor = NSColor(red: 1.0, green: 0.28, blue: 0.24, alpha: 0.9).cgColor
+
+        textField = NSTextField(frame: NSRect(x: 0, y: 24, width: 700, height: 96))
         textField.alignment = .center
-        textField.font = NSFont.systemFont(ofSize: 48, weight: .heavy)
-        textField.textColor = NSColor(red: 1.0, green: 0.1, blue: 0.1, alpha: 1.0)  // Bright red
+        textField.font = NSFont.systemFont(ofSize: 72, weight: .heavy)
+        textField.textColor = NSColor(red: 1.0, green: 0.96, blue: 0.95, alpha: 1.0)
         textField.drawsBackground = false
         textField.isBezeled = false
         textField.isEditable = false
 
-        window.contentView?.addSubview(textField)
-        window.center()
-        window.makeKeyAndOrderFront(nil)
+        pillView.addSubview(textField)
+        container.addSubview(pillView)
+        window.contentView = container
+
+        // Position horizontally centered, slightly above vertical center (clear of bottom VO caption box)
+        if let screen = NSScreen.main {
+            let sf = screen.visibleFrame
+            let x = sf.midX - winWidth / 2
+            let y = sf.minY + sf.height * 0.56 - winHeight / 2
+            window.setFrameOrigin(NSPoint(x: x, y: y))
+        } else {
+            window.center()
+        }
+        window.orderFrontRegardless()
 
         startListening()
     }
@@ -46,7 +74,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     func startListening() {
         let filePath = "/tmp/keyshow_commands.txt"
 
-        // Create empty file if doesn't exist
         let fileMng = FileManager.default
         if !fileMng.fileExists(atPath: filePath) {
             fileMng.createFile(atPath: filePath, contents: nil)
@@ -58,22 +85,16 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         print("")
         print("Press Ctrl+C to quit")
 
-        // Monitor file for new lines (like tail -f)
         DispatchQueue.global(qos: .userInitiated).async {
-            // Open file handle ONCE and keep it open (avoid 100 open/close cycles per second)
             guard let fileHandle = FileHandle(forReadingAtPath: filePath) else {
                 print("❌ Could not open file: \(filePath)")
                 return
             }
 
-            // Start at END of file to skip old commands from previous sessions
             var lastPosition = fileHandle.seekToEndOfFile()
 
             while true {
-                // Seek to last read position
                 fileHandle.seek(toFileOffset: lastPosition)
-
-                // Read new data
                 let data = fileHandle.readDataToEndOfFile()
 
                 if data.count > 0 {
@@ -92,41 +113,47 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
 
-                usleep(50000) // Check every 50ms (20 times/sec) - plenty fast for key display
+                usleep(50000) // Check every 50ms (20 times/sec)
             }
         }
     }
 
     func showKey(_ text: String) {
-        // Cancel any pending fade
         self.workItem?.cancel()
 
-        // 1. Instantly hide current text
+        // Instantly hide current text
         NSAnimationContext.beginGrouping()
         NSAnimationContext.current.duration = 0
         self.window.animator().alphaValue = 0.0
         NSAnimationContext.endGrouping()
 
-        // 2. Update text while invisible (with command symbol)
+        // Format command symbol and dynamically fit pill width to text
         let displayText = text.replacingOccurrences(of: "Cmd", with: "⌘")
         self.textField.stringValue = displayText
 
-        // 3. Quick fade IN to full opacity (0.08s) - creates "blink" for repeated commands
+        let attrs: [NSAttributedString.Key: Any] = [.font: self.textField.font!]
+        let textWidth = (displayText as NSString).size(withAttributes: attrs).width
+        let pillWidth = min(max(textWidth + 110, 260), 1060)
+        let pillX = (self.window.frame.width - pillWidth) / 2
+        self.pillView.frame = NSRect(x: pillX, y: 20, width: pillWidth, height: 140)
+        self.textField.frame = NSRect(x: 0, y: 24, width: pillWidth, height: 96)
+
+        // Quick fade IN for crisp blink on repeated commands
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.08
+            context.duration = 0.06
             context.timingFunction = CAMediaTimingFunction(name: .easeOut)
             self.window.animator().alphaValue = 1.0
         }
 
-        // 4. Schedule fade OUT after holding at full opacity
+        // Hold cleanly so it's readable in recordings and sped-up cuts, then fade OUT
         let task = DispatchWorkItem {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.5
+                context.duration = 0.35
                 self.window.animator().alphaValue = 0.0
             }
         }
         self.workItem = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: task)
     }
 }
 
