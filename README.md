@@ -5,9 +5,11 @@
 > [!NOTE]
 > **Status: Mid-development preview.** Both the static scanner and the VoiceOver agent work end-to-end on real websites, but the AI agent is an active research/prototype harness — it still hits focus traps and toolbar escapes on complex sites and needs further prompt/recovery iteration before relying on it in production.
 
-## Demos
+## Demo
 
-*Demo recordings of multiple real-world VoiceOver navigation scenarios (with KeyShow keystroke overlay) will be embedded here shortly.*
+Four live macOS VoiceOver runs (Apple MacBook Pro configurator, IKEA BILLY bookcase → Add to Bag, Wikipedia live search, and MDN Web Docs ARIA modal search) — **zero DOM access**, real keyboard shortcuts shown via KeyShow, and live VoiceOver captions bottom-left:
+
+https://github.com/user-attachments/assets/df492b41-c1ba-4527-8cff-0b6620366d5b
 
 ---
 
