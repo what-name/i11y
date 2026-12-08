@@ -10,7 +10,7 @@
  * - Combined: reliable capture + small files
  */
 
-import { spawn, ChildProcess, execSync } from "child_process";
+import { spawn, ChildProcess } from "child_process";
 import fs from "fs/promises";
 import * as fsSync from "fs";
 import path from "path";
@@ -128,8 +128,24 @@ async function tryCompress(
       stderr += data.toString();
     });
 
-    proc.on("error", () => resolve(false));
+    // Timeout: 600 seconds (10 min) safety net
+    // With hardware encoding, even 1.5GB files complete in ~70-90s
+    // Software encoding fallback may be slower, so keep extra buffer
+    const timeoutMs = 600000;
+    const timeoutId = setTimeout(() => {
+      if (!proc.killed) {
+        console.log(`   ⚠️ ffmpeg compression timed out after 600s (${mode} mode, ${fileSizeMB.toFixed(0)}MB file)`);
+        proc.kill("SIGKILL");
+        resolve(false);
+      }
+    }, timeoutMs);
+
+    proc.on("error", () => {
+      clearTimeout(timeoutId);
+      resolve(false);
+    });
     proc.on("exit", (code) => {
+      clearTimeout(timeoutId);
       if (code !== 0 && stderr.includes("videotoolbox")) {
         // VideoToolbox specific error, signal to try fallback
         resolve(false);
@@ -137,18 +153,6 @@ async function tryCompress(
         resolve(code === 0);
       }
     });
-
-    // Timeout: 600 seconds (10 min) safety net
-    // With hardware encoding, even 1.5GB files complete in ~70-90s
-    // Software encoding on Mac Mini M1 may be slower, so extra buffer
-    const timeoutMs = 600000;
-    setTimeout(() => {
-      if (!proc.killed) {
-        console.log(`   ⚠️ ffmpeg compression timed out after 600s (${mode} mode, ${fileSizeMB.toFixed(0)}MB file)`);
-        proc.kill("SIGKILL");
-        resolve(false);
-      }
-    }, timeoutMs);
   });
 }
 
@@ -161,7 +165,6 @@ class MacOSScreenRecorder implements ScreenRecorder {
   private process: ChildProcess | null = null;
   private rawPath: string;      // Original .mov from screencapture
   private outputPath: string;   // Final compressed .mp4
-  private recordingStarted: boolean = false;
 
   constructor(evidencePath: string) {
     this.evidencePath = evidencePath;
@@ -195,7 +198,6 @@ class MacOSScreenRecorder implements ScreenRecorder {
     await new Promise(resolve => setTimeout(resolve, 500));
 
     if (this.process && !this.process.killed) {
-      this.recordingStarted = true;
       console.log(`   🎬 Screen recording started`);
     } else {
       console.log("   ⚠️ Screen recording failed to start");

@@ -75,15 +75,19 @@ export async function saveInteractionLog(
   evidencePath: string,
   url: string,
   goal: string,
-  activityTrail: AuditState["activityTrail"]
+  activityTrail: AuditState["activityTrail"],
+  mode?: string,
+  task?: string
 ): Promise<void> {
   const lines: string[] = [
-    `# Accessibility Audit Log`,
+    `# i11y Accessibility ${mode === "defense" ? "Defense" : "Audit"} Log`,
     ``,
     `**Target:** ${url}`,
     `**Goal:** ${goal}`,
+    ...(mode ? [`**Mode:** ${mode}`] : []),
     `**Date:** ${new Date().toISOString()}`,
     `**Screen Reader:** VoiceOver (macOS)`,
+    ...(mode === "defense" && task ? [``, `## Task`, task] : []),
     ``,
     `---`,
     ``,
@@ -145,7 +149,9 @@ export async function saveResults(
   auditState: AuditState,
   summary: string,
   goalAchieved: boolean,
-  blockedAt?: string
+  blockedAt?: string,
+  mode?: string,
+  task?: string
 ): Promise<void> {
   const result: AuditResult = {
     url,
@@ -160,7 +166,7 @@ export async function saveResults(
   };
 
   await Promise.all([
-    saveInteractionLog(evidencePath, url, auditState.goal, auditState.activityTrail),
+    saveInteractionLog(evidencePath, url, auditState.goal, auditState.activityTrail, mode, task),
     saveFindings(evidencePath, result),
     saveAuditState(evidencePath, auditState),
   ]);

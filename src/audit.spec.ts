@@ -7,7 +7,7 @@
 
 import "dotenv/config";
 import { voiceOverTest as test } from "@guidepup/playwright";
-import Cerebras from "@cerebras/cerebras_cloud_sdk";
+import OpenAI from "openai";
 import {
   createEvidencePath,
   ensureEvidenceDir,
@@ -38,7 +38,21 @@ const AUDIT_MODE = (process.env.AUDIT_MODE || "audit") as AuditMode;
 const TASK = process.env.TASK || "";
 const SITE_CONTEXT = process.env.SITE_CONTEXT || "";
 const MAX_STEPS = parseInt(process.env.MAX_STEPS || "100");
-const MODEL_ID = process.env.MODEL_ID || "qwen-3-235b-a22b-instruct-2507";
+const LLM_BASE_URL = process.env.LLM_BASE_URL || "https://openrouter.ai/api/v1";
+const LLM_API_KEY =
+  process.env.LLM_API_KEY ||
+  process.env.OPENROUTER_API_KEY ||
+  "";
+const MODEL_ID = process.env.MODEL_ID || "deepseek/deepseek-v4.1-flash";
+const MAX_TOKENS = parseInt(process.env.MAX_TOKENS || "1500");
+const VO_REPEAT_KEY = process.env.VO_REPEAT_KEY || "Control+Option+z";
+
+if (!LLM_API_KEY) {
+  throw new Error(
+    "Missing LLM API key. Set LLM_API_KEY (or OPENROUTER_API_KEY) in .env or your environment.\n" +
+    "See .env.example for LLM_BASE_URL and MODEL_ID configuration."
+  );
+}
 
 // Validation and goal resolution for defense mode
 // Defense mode REQUIRES a task and always uses "checkout" goal (task completion, not exploration)
@@ -168,6 +182,14 @@ test.describe("Accessibility Audit", () => {
     // Initialize screen recorder (captures full screen with VoiceOver cursor + KeyShow)
     const screenRecorder = createScreenRecorder(evidencePath);
     await screenRecorder.start();
+    let recorderStopped = false;
+    const stopRecorderOnce = async (): Promise<string | null> => {
+      if (recorderStopped) return null;
+      recorderStopped = true;
+      return screenRecorder.stop();
+    };
+
+    try {
 
     console.log(`\n${"=".repeat(60)}`);
     console.log(`🚀 i11y Accessibility ${AUDIT_MODE === "defense" ? "Defense" : "Audit"}`);
@@ -179,12 +201,18 @@ test.describe("Accessibility Audit", () => {
       console.log(`📋 Task: ${TASK}`);
     }
     console.log(`📊 Max steps: ${MAX_STEPS}`);
-    console.log(`🤖 Model: ${MODEL_ID}`);
+    console.log(`🤖 Model: ${MODEL_ID} (${LLM_BASE_URL})`);
     console.log(`📁 Evidence: ${evidencePath}`);
     console.log(`${"=".repeat(60)}\n`);
 
-    // Initialize Cerebras LLM client
-    const client = new Cerebras({ apiKey: process.env.CEREBRAS_API_KEY });
+    // Initialize OpenAI-compatible LLM client (defaults to OpenRouter)
+    const client = new OpenAI({
+      apiKey: LLM_API_KEY,
+      baseURL: LLM_BASE_URL,
+      ...(LLM_BASE_URL.includes("openrouter.ai")
+        ? { defaultHeaders: { "X-Title": "i11y" } }
+        : {}),
+    });
 
     // Initialize audit state
     const auditState: AuditState = {
@@ -229,10 +257,9 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
     // Give JS frameworks time to render (React, Vue, etc.) but don't wait for all network
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    // Trigger Guidepup logging with VO-Z command (repeat last spoken phrase)
-    // On German QWERTZ keyboards, use 'y' because VoiceOver commands use US QWERTY physical positions
-    // The physical key where 'z' sits on US keyboards has 'y' printed on German keyboards
-    await voiceOver.press("Control+Option+y");
+    // Trigger Guidepup logging with VO+Z (repeat last spoken phrase).
+    // Override VO_REPEAT_KEY="Control+Option+y" on QWERTZ keyboards where 'y' is at the US 'z' physical position.
+    await voiceOver.press(VO_REPEAT_KEY);
 
     // Manual focus setup (navigateToWebContent() hangs on macOS Sequoia/Tahoe)
     console.log("⏳ Waiting for page content...");
@@ -273,7 +300,7 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
     let goalAchieved = false;
     let blockedAt: string | undefined;
 
-    // LLM error handling - xAI API can be flaky with reasoning models
+    // LLM API error handling with retry budget
     let consecutiveLLMErrors = 0;
     const MAX_LLM_ERRORS = 5;
     const LLM_RETRY_DELAY_MS = 2000;
@@ -295,10 +322,8 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
       // A. GET WHAT SCREEN READER SAYS
       const voReadStart = Date.now();
       let allPhrases: string[] = [];
-      let itemText = "";
       try {
         allPhrases = await voiceOver.spokenPhraseLog();
-        itemText = await voiceOver.itemText() || "";
       } catch (e) {
         console.log(`   ⚠️ Could not get VoiceOver state, continuing with empty`);
       }
@@ -331,17 +356,22 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
         );
       }
 
-      // Helper for focus info used in actionable messages
-      const getFocusInfo = () => itemText 
-        ? `Focus is currently on: "${itemText}".`
-        : `Focus position could not be determined.`;
-      
+      // Context-dependent hint for silence events based on what action was just performed
+      const getSilenceContextHint = (action?: string): string => {
+        if (!action) return "";
+        if (action.includes("(act)")) return "Button activations and dialog dismissals are often silent.";
+        if (action.includes("type_text")) return "Text input is typically silent.";
+        if (action.includes("(goBack)") || action.includes("(refreshPage)")) return "The page may still be loading.";
+        if (action.includes("(next)") || action.includes("(previous)") || action.includes("Tab") || action.includes("findNext") || action.includes("findPrevious")) return "You may be on an unlabeled element or at a boundary.";
+        return "";
+      };
+
       if (currentPhrases.length > 0) {
         // We have actual speech content
         if (currentPhrases === auditState.previousAnnouncement) {
           // Same as before - action didn't produce new output
           noChangeDetected = true;
-          heard = `[No change] Your last action did not produce new VoiceOver output. VoiceOver repeated: "${currentPhrases.slice(0, 100)}${currentPhrases.length > 100 ? '...' : ''}". ${getFocusInfo()} This typically means: (1) the action succeeded silently (e.g., sound effect only), (2) nothing happened (wrong element type or already at boundary), or (3) you pressed a key that had no effect. Continue based on your intent.`;
+          heard = `[No change] VoiceOver repeated: "${currentPhrases.slice(0, 100)}${currentPhrases.length > 100 ? '...' : ''}". Focus didn't move — you may be at a boundary or in a focus trap.`;
         } else {
           // New content - normal case
           heard = currentPhrases;
@@ -349,7 +379,8 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
       } else {
         // No speech content at all (empty array or all empty strings)
         noChangeDetected = true;
-        heard = `[No speech detected] Your last action executed but VoiceOver did not announce anything. This typically means: (1) the action succeeded silently (e.g., button activated, dialog dismissed), (2) nothing happened (wrong element type), or (3) you're on an element with no spoken label. If you just activated a button or pressed a key, the element may have been successfully dismissed - try navigating forward to discover your new location.`;
+        const contextHint = getSilenceContextHint(pendingAction?.action);
+        heard = `[Silence] No announcement after your action.${contextHint ? " " + contextHint : ""}`;
       }
 
       const voReadTime = Date.now() - voReadStart;
@@ -458,6 +489,7 @@ Examples:
   DECISION: act
   DECISION: press key=Tab
   DECISION: type_text text="search term"
+  DECISION: report_finding type=issue severity=serious what_i_heard="button" user_impact="Unlabeled button"
   DECISION: finish_audit goal_achieved=true`
       );
 
@@ -489,11 +521,18 @@ Examples:
           model: MODEL_ID,
           messages: thinkingMessages as any,
           temperature: 0.7,
-          max_tokens: 800,
+          max_tokens: MAX_TOKENS,
           // NO tools - model outputs text with DECISION: X
         });
 
-        thinkingRaw = thinkingCompletion.choices[0].message.content || "";
+        if (thinkingCompletion?.error?.message) {
+          throw new Error(thinkingCompletion.error.message);
+        }
+        const thinkingMsg = thinkingCompletion?.choices?.[0]?.message;
+        if (!thinkingMsg) {
+          throw new Error("Empty response from LLM provider (no choices returned)");
+        }
+        thinkingRaw = thinkingMsg.content || thinkingMsg.reasoning || thinkingMsg.reasoning_content || "";
 
         // Log full thinking output
         console.log(`   💭 Thinking:`);
@@ -541,14 +580,38 @@ Examples:
 
       let response: LLMMessage;
       try {
-        const executorCompletion: any = await client.chat.completions.create({
-          model: MODEL_ID,
-          messages: executorMessages as any,
-          tools: TOOLS as any,
-          tool_choice: "required",  // MUST call a tool
-          temperature: 0.1,  // Low - just execute, don't be creative
-        });
-        response = executorCompletion.choices[0].message as LLMMessage;
+        let executorCompletion: any;
+        try {
+          executorCompletion = await client.chat.completions.create({
+            model: MODEL_ID,
+            messages: executorMessages as any,
+            tools: TOOLS as any,
+            tool_choice: "required",  // MUST call a tool
+            temperature: 0.1,  // Low - just execute, don't be creative
+          });
+        } catch (firstErr: any) {
+          // Some OpenAI-compatible providers reject tool_choice: "required" with HTTP 400
+          if (firstErr?.status === 400) {
+            executorCompletion = await client.chat.completions.create({
+              model: MODEL_ID,
+              messages: executorMessages as any,
+              tools: TOOLS as any,
+              tool_choice: "auto",
+              temperature: 0.1,
+            });
+          } else {
+            throw firstErr;
+          }
+        }
+
+        if (executorCompletion?.error?.message) {
+          throw new Error(executorCompletion.error.message);
+        }
+        const execMsg = executorCompletion?.choices?.[0]?.message;
+        if (!execMsg) {
+          throw new Error("Empty executor response from LLM provider");
+        }
+        response = execMsg as LLMMessage;
 
         // Log the tool call
         if (response.tool_calls && response.tool_calls.length > 0) {
@@ -556,15 +619,16 @@ Examples:
           console.log(`   🎯 Tool: ${toolCall.function.name}(${toolCall.function.arguments})`);
         }
       } catch (error: any) {
-        console.error(`   ❌ Executor error: ${error.message}`);
-        // Fallback: construct a simple navigate response based on the decision
-        response = {
-          role: "assistant",
-          tool_calls: [{
-            id: "fallback",
-            function: { name: "navigate", arguments: JSON.stringify({ command: decision.split(" ")[0] || "next" }) }
-          }]
-        };
+        consecutiveLLMErrors++;
+        console.error(`   ❌ Executor error (${consecutiveLLMErrors}/${MAX_LLM_ERRORS}): ${error.message}`);
+        if (consecutiveLLMErrors >= MAX_LLM_ERRORS) {
+          console.error(`\n🛑 Too many consecutive LLM errors. Stopping audit.`);
+          finished = true;
+          finishSummary = `Audit terminated: LLM executor failures (${error.message})`;
+          break;
+        }
+        // Fallback: parse common decisions directly instead of blindly calling navigate
+        response = buildFallbackToolCall(decision);
       }
 
       const llmTime = Date.now() - llmStartTime;
@@ -754,7 +818,7 @@ Examples:
     }
 
     // Stop screen recording and save video file
-    const screenRecordingPath = await screenRecorder.stop();
+    const screenRecordingPath = await stopRecorderOnce();
 
     // SAVE ALL RESULTS
     console.log(`\n${"=".repeat(60)}`);
@@ -767,7 +831,9 @@ Examples:
       auditState,
       finishSummary,
       goalAchieved,
-      blockedAt
+      blockedAt,
+      AUDIT_MODE,
+      TASK
     );
 
     // Save conversation for debugging
@@ -788,8 +854,59 @@ Examples:
       console.log(`   🎬 Screen recording: ${path.basename(screenRecordingPath)}`);
     }
     console.log(`\n📁 Evidence saved to: ${evidencePath}`);
+    } finally {
+      await stopRecorderOnce();
+    }
   });
 });
+
+/**
+ * Parse a DECISION string into a fallback tool call when the executor LLM fails
+ */
+function buildFallbackToolCall(decision: string): LLMMessage {
+  const trimmed = decision.trim();
+  const pressMatch = trimmed.match(/^press\s+(?:key=)?["']?(\w+)["']?/i);
+  if (pressMatch) {
+    return {
+      role: "assistant",
+      tool_calls: [{
+        id: "fallback",
+        type: "function",
+        function: { name: "navigate", arguments: JSON.stringify({ command: "press", key: pressMatch[1] }) }
+      } as any]
+    };
+  }
+  const typeMatch = trimmed.match(/^type_text\s+(?:text=)?["'](.+?)["']$/i);
+  if (typeMatch) {
+    return {
+      role: "assistant",
+      tool_calls: [{
+        id: "fallback",
+        type: "function",
+        function: { name: "type_text", arguments: JSON.stringify({ text: typeMatch[1] }) }
+      } as any]
+    };
+  }
+  if (/^finish_audit\b/i.test(trimmed)) {
+    const achieved = /goal_achieved\s*=\s*true/i.test(trimmed);
+    return {
+      role: "assistant",
+      tool_calls: [{
+        id: "fallback",
+        type: "function",
+        function: { name: "finish_audit", arguments: JSON.stringify({ summary: trimmed, goal_achieved: achieved }) }
+      } as any]
+    };
+  }
+  return {
+    role: "assistant",
+    tool_calls: [{
+      id: "fallback",
+      type: "function",
+      function: { name: "navigate", arguments: JSON.stringify({ command: trimmed.split(/\s+/)[0] || "next" }) }
+    } as any]
+  };
+}
 
 /**
  * Map command names to VoiceOver key combinations for legal/audit proof

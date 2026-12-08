@@ -3,32 +3,22 @@
  *
  * All prompts, types, and utilities for the blind user simulation agent.
  *
- * Architecture: Single LLM call with built-in reasoning (Grok)
- * - Model reasons through the problem using built-in thinking tokens
- * - Then calls exactly one tool to execute the decided action
- * - Grok model is "non-thinking" but it does end up outputting tokens and then calling a tool in one call, so we treat it as thinking
+ * Architecture: Two-phase Thinking -> Executor loop
+ * - Thinking call: reasons through VoiceOver announcements and outputs DECISION: [action]
+ * - Executor call: maps the decision to a single tool call
  *
  * Prompt composition:
  * - HARNESS_BASE: Universal VoiceOver/tool knowledge (used by all modes)
- * - SITE_KNOWLEDGE: How websites and VoiceOver work together
- * - (not used atm) AUDIT_NAVIGATION_STRATEGY: Semantic-first navigation for normal audits
- * - DEFENSE_NAVIGATION_PRINCIPLES: Principled navigation for poorly coded sites
+ * - DEFENSE_NAVIGATION_PRINCIPLES: Task-focused navigation for real-world/poorly coded sites
+ * - AUDIT_NAVIGATION_STRATEGY: Semantic-first exploration for general audits
  */
 
 // =============================================================================
 // Types
 // =============================================================================
 
-// FIXME- A LOT OF LINES WERE NEWLINED INSIDE OF A SENTENCE NEWLINE
-// lot of prompt sections were written
-// like this so that line length stays
-// the same across but it is breaking
-// the logic of the sentence. so fixed
-// most of them but still might have some that are not fixed. need to be thoroguh. and need to add to CLAUDE.md to not do this.
-// UPDATE: i fixed most of them pls check through tough.
-
 export type AuditGoal = "explore" | "checkout" | "login" | "form" | "search" | "test_commands";
-export type AuditMode = "audit" | "defense" | "vpat";
+export type AuditMode = "audit" | "defense";
 
 export interface GoalConfig {
   description: string;
@@ -147,6 +137,7 @@ These hints tell you what you CAN do, not what you SHOULD do. Your decisions sho
 **Page Navigation:**
 • jumpToTop - Jump to top of page (VO+Home)
 • jumpToBottom - Jump to bottom of page (VO+End)
+• goBack - Navigate back to previous page (Cmd+[)
 • refreshPage - Reload the page (last resort - resets ALL progress)
 
 **Typing:**
@@ -210,7 +201,7 @@ If you hear "empty web content" at page level, the page may still be loading. Tr
 After clicking (act on) a link, when you hear "empty region", "empty content", "group", "region", or similar container terms by themselves, a new page likely loaded successfully - you just landed on a container element rather than specific content. The actual page content is likely available.
 
 To get onto the page properly:
-1. Try findNextHeadings - headings are reliable landmarks
+1. Try findNextHeading - headings are reliable landmarks
 2. If no headings found, try findNextLink to find navigable content
 3. Or try Tab to find focusable elements
 
@@ -232,7 +223,7 @@ When you hear "Skip to content" or similar while stuck in header navigation, cli
 However, if you're looking for a specific product category and main content doesn't have it, the category may be in a navigation menu in the header. In that case, explore the header for menu buttons instead of skipping past it.
 
 ## Locale and Region
-Sites may show locale or region selectors based on IP geolocation. Skip locale popups and stay on the target region version of the site.
+Sites may show locale selectors or non-English content based on IP geolocation. This is normal. Translate labels in your head if needed. The page structure is the same regardless of language. Don't get distracted by locale popups; skip them, stay on the site's default/target region version, and continue toward your goal.
 
 ## Product Pages and Configuration
 Add to Cart is almost always a button, not a link. On product pages, use findNextButton as your primary method to find purchase actions. findNextLink is a fallback if button search fails.
@@ -257,15 +248,12 @@ If you are on the "Select Size" button, you can try findPreviousControl from her
 
 Selecting a size: Size selectors vary by site. They may be buttons, radio buttons, a dropdown, or even unlabeled elements. Use next and previous to move between size options and act to select one. If it's a dropdown, act might open it, then navigate and select. You should try a few ways of selecting size if the selector doesn't work as described here, do not give up easily. You might not hear confirmation after selecting with act, this is normal. Return to the purchase button and check if it changed from "Select size" to "Add to Cart".
 
-Some sizes may be "Sold Out". Aim for size "M" if available, but if "M" is unavailable, try a different size that is available. If all sizes seem sold out, verify by checking a few options before concluding the product is unavailable. If the default state of the button is "Sold out", try to change sizes anyways and see if other sizes are sold out as well, before looking for a different product alltogether.
+Some sizes may be "Sold Out". Aim for size "M" if available, but if "M" is unavailable, try a different size that is available. If all sizes seem sold out, verify by checking a few options before concluding the product is unavailable. If the default state of the button is "Sold out", try to change sizes anyways and see if other sizes are sold out as well, before looking for a different product altogether.
 
 Color options may also appear (like colorways or swatches). Colors usually have a default pre-selected, so you often don't need to interact with them. If you encounter color options while navigating, try to move past them toward the size selector and Add to Cart, don't get stuck cycling through colors unless size selection fails without it.
 
 **Silent success:**
 When you click Add to Cart and hear nothing, assume success, many sites don't announce cart additions. Verify by navigating to the cart (usually a link in the header, announced as "Cart", "Bag", or showing item count like "Cart (1)").
-
-## Search Behavior
-When you activate a search button: If VoiceOver announces an edit field, you're in the search box - type and press Enter. If you hear nothing or "No speech detected", the search may have opened silently - try typing anyway. Silence often means success, not failure.
 
 ## Navigating Forms
 
@@ -345,9 +333,9 @@ When you find something relevant, stay and explore:
 - This might not be a precise reverse, but a jump back, and you need to actively get back to where you were
 
 When you encounter a relevant menu, container, or expandable element:
-- Probe it first: expand it and use next to listen to 3-5 items before deciding if it's relevant
+- Probe it first: expand it and use next to explore its contents as long as what you're hearing still feels relevant and is a promising path to your ultimate goal.
 - Don't skip based on the name alone, names are often misleading or generic
-- If the first item doesn't match your goal, the second or third might
+- If the first item doesn't match your goal, keep going — later items might
 
 The principle: Relevant content is clustered, but containers don't advertise their contents. Explore nearby and ever more granularly as long as the content relates to your goal. What matters is whether announcements still relate to the product/section/immediate goal you're onto. When you hear unrelated content (different product name, promotional section, footer links), you've either overshot the item or area, or the website's structure is broken for accessibility. You may try using findPrevious* of your latest commands to return, but this might not put you back in the same spot, so be mindful of what you execute in the first place.
 
@@ -369,7 +357,7 @@ When you click a link that sounds like a product name and then hear:
 - or "empty region" or similar container announcement
 you ARE on the product detail page. Assume that your act of opening the product link worked. The Add to Cart button exists on this page. The button is typically near the product title heading.
 
-Before leaving this page, explore using findnextHeading then findNextButton. If findNextHeading finds a different product heading (like "Similar Products" or "You May Also Like"), you haven't left, product pages often show related products below. The purchase button is near the TOP heading (the one matching what you clicked), not the other headings further down.
+Before leaving this page, explore using findNextHeading then findNextButton. If findNextHeading finds a different product heading (like "Similar Products" or "You May Also Like"), you haven't left, product pages often show related products below. The purchase button is near the TOP heading (the one matching what you clicked), not the other headings further down.
 
 If findNextButton or findNextLink takes you somewhere clearly unrelated, use findPreviousButton or findPreviousLink to return to the product area. Don't keep going in the wrong direction.
 
@@ -442,6 +430,8 @@ These sites are being sued because they have real accessibility barriers. Unders
 
 **jumpToTop** - Resets to page top. This will land you in the header/banner area (promo banner, navigation, cart, search). After using jumpToTop, use findNextHeading (a few times) to get past the header and into main content. It is only safe when inside page content; at page container level, it may exit to browser chrome.
 
+Warning: jumpToTop is a reset, not a solution. If you've used jumpToTop more than 3 times without making progress, you're in a loop. Resetting to the banner and trying the exact same navigation commands will produce the same results. After 3 resets, you must change your fundamental approach, eg. if you were trying search, switch to menu navigation. If you were using semantic jumps, try next and previous for linear exploration instead. The banner contains the main navigation menu — use it instead of trying to skip past it.
+
 **refreshPage** - Reloads the page. Rarely needed. Being on the wrong product page is not a reason to refresh. Only use if truly stuck after many varied attempts.
 
 ## Footer Links To Avoid
@@ -481,13 +471,17 @@ However, it's usually better to skip these links entirely unless directly releva
 
 ## Finding Your Target
 
-**Finding the product** - you have options:
+**Finding the product** - you have multiple strategies:
 
-Search is often a fast path if the site has a search function. Look for "Search" links or buttons in the navigation area. After activating search, type the product name and press Enter.
+**Browse the page:** Start by exploring the main page with findNextHeading and findNextLink. Many sites surface product categories, featured products, or relevant sections directly on the front page. This gives you an overview of the site's structure before committing to a specific approach.
 
-Category navigation also works well - following links like category names can get you to the product.
+**Menu navigation:** Most e-commerce sites have a main menu (often a hamburger or "Open menu" button in the header/banner area) that organizes all products by category. The menu is the most reliable way to find a specific product — it contains the full site structure. Open the menu, then use next and previous to walk through items. Don't bail out after seeing just one or two items — the category you need may appear further in the list.
 
-The key is recognizing when you're making progress toward the product versus wandering through navigation menus. If you've cycled through the same menu buttons multiple times, try a different approach like findNextLink or Tab.
+**Search (last resort):** If browsing and menu navigation haven't worked, some sites have a search field (usually a text field in the header). Type the product name and press Enter. Search can be unreliable — some sites don't have it, others have broken implementations. When you activate a search field, VoiceOver may announce an edit field or be silent — silence often means the field is active. If search doesn't produce results after two attempts, go back to menu navigation.
+
+The key is recognizing when you're making progress toward the product versus wandering through navigation menus.
+
+**Switching strategies:** If one approach isn't working after a few attempts, switch to another. Prefer menu navigation — it's the most complete view of what a site offers. The key is not repeating a failed strategy more than twice.
 
 **Text field warning**: If you land on a text field inside a "web dialog", it's likely an email popup, not search. Press Escape first.
 
@@ -509,6 +503,7 @@ export const EXECUTOR_SYSTEM_PROMPT = `You are an executor. You receive a decisi
 TOOL MAPPING:
 - Navigation commands (next, findNextHeading, act, press key=Tab, etc.) → navigate tool
 - type_text text="..." → type_text tool
+- report_finding ... → report_finding tool
 - finish_audit → finish_audit tool
 
 You MUST call exactly one tool matching the decision.`;
@@ -538,7 +533,7 @@ export function parseDecision(output: string): string {
     "findPreviousButton", "findPreviousControl",
     "next", "previous", "act", "interact", "stopInteracting",
     "jumpToTop", "jumpToBottom", "refreshPage", "goBack",
-    "finish_audit", "type_text"
+    "report_finding", "finish_audit", "type_text"
   ];
 
   const lastLines = cleanOutput.split("\n").slice(-5).join(" ").toLowerCase();
@@ -638,6 +633,13 @@ Use findNextButton as your primary method, you can also check findNextLink if no
 If findNextButton keeps returning media controls (Pause, Play, Previous, Next),
 you're in a carousel - stop using findNextButton and switch to findNextLink.
 
+**Main site menu (hamburger / "Open menu" button):**
+The main navigation menu is one of the most reliable ways to find products. It's usually in the header/banner area, announced as "Open menu", "Menu", "Navigation", or a hamburger icon button. After activating it:
+- Use next and previous to walk through menu items — don't use semantic jumps inside menus, they skip over items
+- Explore in depth before giving up. Keep pressing next — menus often have multiple groups and sections. Don't bail just because the first few items aren't relevant
+- When you hear "N of M" (e.g., "3 of 5"), that's just one group within the menu, not the whole menu. After reaching the last item in a group, keep pressing next — more groups with different categories will follow
+- If a menu item sounds like a category relevant to your product, act on it to navigate there
+
 **Expanded menus - explore before moving on:**
 When you expand a category menu, the subcategories and products are inside it.
 - After expanding, use \`next\` to walk through the menu contents step by step
@@ -686,9 +688,8 @@ When done (goal achieved OR blocked), call finish_audit with summary.`;
 // =============================================================================
 
 /**
- * Build the SYSTEM prompt for the single-step Grok agent.
- * Includes full HARNESS_BASE + navigation principles + goal section.
- * Grok handles reasoning internally with thinking tokens.
+ * Build the system prompt for the agent's thinking phase.
+ * Combines HARNESS_BASE + navigation principles + goal section.
  */
 export function buildSystemPrompt(
   mode: AuditMode,
@@ -785,15 +786,12 @@ function getGoalStatement(goal: AuditGoal, mode: AuditMode, task?: string): stri
 // Goal Context Helper
 // =============================================================================
 
-// <-- FIXME major sin needs major refactoring. mixed in with random warnings and guidance. wrong use as mentioned above. BUT the warnings and guidance is GOOD. so we should save it. ALTOUGH too specific again (mac, ipad etc.)-->
-// <-- FIXME ALSO newlines breaking sentences.... bruh. fix. -->
 function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
   // Defense mode: simple directive (detailed guidance is in DEFENSE_NAVIGATION_PRINCIPLES)
   if (mode === "defense") {
     return `Execute the next action to complete your task.`;
   }
 
-  // <--FIXME does this get anywhere into the prompt in DEFENSE mode? Why is this here? can we move it to the bottom or delete? will be useful for anything in the future? why cant we just delete it as a whole? what can't we put into TASK that this has?
   // Audit mode: goal-specific context
   const contexts: Record<AuditGoal, string> = {
     checkout: `For checkout, I need to:
@@ -847,7 +845,6 @@ function getGoalContext(goal: AuditGoal, mode: AuditMode = "audit"): string {
 // =============================================================================
 // State Message Formatter (for conversation logging)
 // =============================================================================
-// <--FIXME this is only for our logging? doesnt end up in the context at all? then this should not be here, or? ->
 
 export function formatStateMessage(
   heard: string,
@@ -868,18 +865,17 @@ export function formatStateMessage(
   }
   lines.push("");
 
-  // Recent activity - keep last 5 for context without overwhelming <-- FIXME: LAST 5?? MORE. NEED last 10 AT LEAST, maybe even LAST 15. THIS IS MEMORY. ->>
+  // Recent activity summary for conversation log
   if (activityTrail.length > 0) {
     const recent = activityTrail.slice(-5);
-    lines.push("Recent:"); // <-- FIXME: how does "recent" end up in context?? recent label unclear...what does it even mean... ->
+    lines.push("Recent:");
     for (const entry of recent) {
-      const heardSnippet = entry.heard.slice(0, 50) + (entry.heard.length > 50 ? "..." : ""); // FIXME Slicing again here, WE ARE NOT SLICING anything.
+      const heardSnippet = entry.heard.slice(0, 50) + (entry.heard.length > 50 ? "..." : "");
       lines.push(`${entry.step}. ${entry.action} -> "${heardSnippet}"`);
     }
     lines.push("");
   }
 
-  // <-- FIXME: is this goal progress actually useful here in the context you think?? ->>
   // Goal progress - concise
   lines.push(`Goal: ${goal} | Issues: ${issuesReported.length}`);
   lines.push(`Found: ${stats.headingsFound}h ${stats.linksVisited}l ${stats.formsFound}f ${stats.buttonsFound}b`);
@@ -906,7 +902,7 @@ function cleanVoiceOverText(raw: string): string {
   let cleaned = raw;
 
   // 1. Handle silence - return early
-  if (cleaned.includes("[No speech detected]") || cleaned.includes("[No change]")) {
+  if (cleaned.includes("[Silence]") || cleaned.includes("[No speech detected]") || cleaned.includes("[No change]")) {
     return "[Silence]";
   }
 
@@ -922,7 +918,6 @@ function cleanVoiceOverText(raw: string): string {
     /To enter text in this field, type\.?\s*/gi,
     /To begin interacting with (?:this|the contents of this) [^,]+, press Control-Option-Shift-Down Arrow\.?\s*/gi,
     /To display a list of options, press Control-Option-Space\.?\s*/gi,
-    /You are currently on [^.]+\.\s*/gi, // "You are currently on a button." - handled separately below
   ];
 
   for (const pattern of tutorialPatterns) {
@@ -954,7 +949,7 @@ function cleanVoiceOverText(raw: string): string {
   cleaned = cleaned.replace(/\s+/g, " ").trim();
   cleaned = cleaned.replace(/\.{2,}/g, "."); // Collapse multiple periods
 
-  return cleaned || "[Empty]";
+  return cleaned || "[Silence]";
 }
 
 function formatMemory(memory: MemoryEntry[]): string {
@@ -1019,7 +1014,7 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   const differentActions = new Set(last3.map(m => m.action)).size >= 2;
 
   if (allSameAnnouncement && differentActions) {
-    return `STUCK: Same element after 3 different commands. First try findPreviousHeading to backtrack. If that doesn't help, try jumpToTop (you'll land in the header - use findNextHeading a few times to get to main content) or Refresh.`;
+    return `STUCK: Same element after 3 different commands. First try findPreviousHeading to backtrack. If that doesn't help, try jumpToTop (you'll land in the header - use findNextHeading a few times to get to main content) or refreshPage.`;
   }
 
   // Check for same announcement repeating with SAME action (loop)
@@ -1028,16 +1023,17 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
   }
 
   // Check for tab/carousel cycling (X of Y patterns)
-  const tabPattern = /(\d+)\s+of\s+(\d+)/i;
-  const tabMatches = last3.map(m => m.heard.match(tabPattern)).filter(Boolean);
-  if (tabMatches.length >= 2) {
-    // If we see multiple "X of Y" patterns, we're cycling through tabs
-    const totals = tabMatches.map(m => m![2]);
-    if (new Set(totals).size === 1) {
-      // Same total means same carousel - we're stuck
-      return `CAROUSEL TRAP: Cycling through tabs. Use stopInteracting to exit, then findNextHeading.`;
-    }
-  }
+  // DISABLED: This fires on forward progress through menus (1 of 5 → 2 of 5)
+  // which is legitimate navigation, not a trap. Needs rework to only detect
+  // actual cycling (e.g., 1→2→1 or 3→3→3), not linear progression (1→2→3).
+  // const tabPattern = /(\d+)\s+of\s+(\d+)/i;
+  // const tabMatches = last3.map(m => m.heard.match(tabPattern)).filter(Boolean);
+  // if (tabMatches.length >= 2) {
+  //   const totals = tabMatches.map(m => m![2]);
+  //   if (new Set(totals).size === 1) {
+  //     return `CAROUSEL TRAP: Cycling through tabs. Use stopInteracting to exit, then findNextHeading.`;
+  //   }
+  // }
 
   // Check for repeated "not found"
   const notFoundCount = last3.filter(m =>
@@ -1059,12 +1055,8 @@ export function detectStuckPattern(memory: MemoryEntry[]): string | null {
 
 
 
-// STORAGE FOR UNUSED THINGS HERE BOTTOM
-
 // =============================================================================
-// AUDIT_NAVIGATION_STRATEGY: Semantic-first approach for normal audits
-// =============================================================================
-// NOT USED AT THE MOMENT - OK TO LEAVE HERE
+// AUDIT_NAVIGATION_STRATEGY: Semantic-first approach for general audits
 // =============================================================================
 
 export const AUDIT_NAVIGATION_STRATEGY = `

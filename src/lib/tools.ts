@@ -41,7 +41,7 @@ export const TOOLS = [
               // === ELEMENT-SPECIFIC NAVIGATION ===
               "findNextButton",        // Jump to next button (Quick Nav: B)
               "findPreviousButton",    // Jump to previous button (Quick Nav: Shift+B)
-              "findNextTextField",     // Jump to next text input (Quick Nav: R)
+              "findNextTextField",     // Jump to next text input (Quick Nav: E)
               "findNextCheckbox",      // Jump to next checkbox (uses findNextControl - VO+Cmd+J)
               "findNextRadioGroup",    // Jump to next radio group (uses findNextControl - VO+Cmd+J)
               // "findNextLandmark",   // DISABLED - no reliable VoiceOver command for landmarks without Rotor
