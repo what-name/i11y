@@ -163,7 +163,7 @@ Don't be confused by page titles that include words like "Buy" or "Shop" - these
 
 You can't click/activate a page container with act - it's just a container, not a button or link. The link you clicked is behind you now. The content is ahead.
 
-To orient on a new page, move forward with heading navigation (findNextHeading) or link navigation (findNextLink). At the page container level, avoid jumpToTop as it may exit to browser chrome. Once you're inside the page structure (hearing element types like headings or links), jumpToTop becomes a safe recovery option.
+To orient on a new page, move forward with heading navigation (findNextHeading) or link navigation (findNextLink). If findNextHeading returns "Heading not found" right after a page transition, focus may still be settling or may have jumped to the browser toolbar — do NOT use interact (which enters the toolbar); use next once to reach "[Title] web content", then try findNextHeading again. Only use interact on web content if VoiceOver explicitly says "To enter the web area, press Control-Option-Shift-Down Arrow". At the page container level, avoid jumpToTop as it may exit to browser chrome. Once you're inside the page structure (hearing element types like headings or links), jumpToTop becomes a safe recovery option.
 
 ## The VoiceOver Tree Structure
 VoiceOver presents pages as a tree where elements can contain other elements.
@@ -756,7 +756,7 @@ Use this history to orient yourself. If you saw something relevant earlier (like
    ${goalContext}
    Consider: What would get me closer to my goal from here?
 
-After reasoning through these questions, call exactly ONE tool to execute your decision.`;
+Keep your reasoning crisp and decisive (4-6 short sentences max, no second-guessing loops). After reasoning through these questions, call exactly ONE tool to execute your decision.`;
 }
 
 // =============================================================================
