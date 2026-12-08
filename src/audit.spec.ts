@@ -192,6 +192,17 @@ test.describe("Accessibility Audit", () => {
     // Initialize screen recorder (captures full screen with VoiceOver cursor + KeyShow)
     const screenRecorder = createScreenRecorder(evidencePath);
     await screenRecorder.start();
+    const recordingStartMs = Date.now();
+    const elapsedSec = () => Number(((Date.now() - recordingStartMs) / 1000).toFixed(2));
+    const videoTimestamps: Array<{
+      step: number;
+      stepStartSec: number;
+      actionStartSec: number;
+      actionEndSec: number;
+      heard: string;
+      decision: string;
+      action: string;
+    }> = [];
     let recorderStopped = false;
     const stopRecorderOnce = async (): Promise<string | null> => {
       if (recorderStopped) return null;
@@ -324,6 +335,7 @@ ${AUDIT_MODE === "defense" && TASK ? `\n## Task\n${TASK}\n` : ""}
 
     for (let step = 1; step <= MAX_STEPS && !finished; step++) {
       const stepStartTime = Date.now();
+      const stepStartSec = elapsedSec();
 
       console.log(`\n${"─".repeat(50)}`);
       console.log(`📍 STEP ${step}/${MAX_STEPS}`);
@@ -530,7 +542,7 @@ Examples:
         const thinkingCompletion: any = await client.chat.completions.create({
           model: MODEL_ID,
           messages: thinkingMessages as any,
-          temperature: 0.7,
+          temperature: 0.3,
           max_tokens: MAX_TOKENS,
           ...PROVIDER_OPTIONS,
           // NO tools - model outputs text with DECISION: X
@@ -648,6 +660,7 @@ Examples:
 
       // G. EXECUTE TOOL CALLS
       const actionStartTime = Date.now();
+      const actionStartSec = elapsedSec();
       let actionLog = "None";
 
       if (response.tool_calls && response.tool_calls.length > 0) {
@@ -733,6 +746,7 @@ Examples:
             // Use Playwright keyboard directly - more reliable than voiceOver.type()
             // voiceOver.type() has known issues in WebKit
             try {
+              await fs.appendFile("/tmp/keyshow_commands.txt", `Type "${args.text}"\n`).catch(() => {});
               await page.keyboard.type(args.text, { delay: 50 });
               console.log(`   ✅ Text entered via Playwright keyboard`);
             } catch (e) {
@@ -815,10 +829,25 @@ Examples:
       // J. UPDATE PREVIOUS ANNOUNCEMENT (use currentPhrases which is already filtered)
       auditState.previousAnnouncement = currentPhrases;
 
-      // K. LOG STEP TIMING
+      // K. LOG STEP TIMING & EXACT VIDEO TIMESTAMPS
+      const actionEndSec = elapsedSec();
+      videoTimestamps.push({
+        step,
+        stepStartSec,
+        actionStartSec,
+        actionEndSec,
+        heard,
+        decision,
+        action: actionLog,
+      });
+      await fs.writeFile(
+        path.join(evidencePath, "video_timestamps.json"),
+        JSON.stringify({ recordingStartIso: new Date(recordingStartMs).toISOString(), url: AUDIT_URL, task: TASK, steps: videoTimestamps }, null, 2)
+      );
+
       const actionTime = Date.now() - actionStartTime;
       const totalStepTime = Date.now() - stepStartTime;
-      console.log(`   ⏱️ Timing: VO=${voReadTime}ms | LLM=${llmTime}ms | Action=${actionTime}ms | Total=${totalStepTime}ms`);
+      console.log(`   ⏱️ Timing [T+${actionStartSec}s..${actionEndSec}s]: VO=${voReadTime}ms | LLM=${llmTime}ms | Action=${actionTime}ms | Total=${totalStepTime}ms`);
 
       // Small delay for stability
       await page.waitForTimeout(200);
@@ -946,7 +975,7 @@ function getVoiceOverKeyCombo(command: string, key?: string): string {
     // Element-specific navigation
     "findNextButton": "B",  // Quick Nav single-key
     "findPreviousButton": "Shift+B",  // Quick Nav reverse
-    "findNextTextField": "E",  // Quick Nav single-key (E = edit field/text input)
+    "findNextTextField": "VO+Command+J",  // Form control jump (avoids typing literal 'e' into focused inputs)
     "findNextCheckbox": "VO+Command+J",  // No Quick Nav for checkbox, use form control
     "findNextRadioGroup": "VO+Command+J",  // No Quick Nav for radio, use form control
     // "findNextLandmark": "DISABLED",  // No reliable command without Rotor
@@ -1003,8 +1032,8 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
     case "act":
       // Testing without capture: "initial" - timeout safety valve should prevent hangs
       await voiceOver.act();
-      // Wait for DOM to update after button click (dialogs closing, forms submitting, etc.)
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      // Wait for DOM/page transition to settle after activation
+      await new Promise(resolve => setTimeout(resolve, 1500));
       break;
     case "interact":
       // Testing without capture: "initial" - timeout safety valve should prevent hangs
@@ -1066,8 +1095,8 @@ async function executeNavigateCommandInner(voiceOver: any, command: string, key?
       await voiceOver.press("Shift+b");
       break;
     case "findNextTextField":
-      // Quick Nav: E = edit field (text inputs)
-      await voiceOver.press("e");
+      // Use VO+Cmd+J (form control) instead of Quick Nav 'e' so we never type literal 'e' into already-focused inputs
+      await voiceOver.perform(voiceOver.keyboardCommands.findNextControl);
       break;
     case "findNextCheckbox":
       // No Quick Nav for checkbox specifically - use form control (VO+Cmd+J)
