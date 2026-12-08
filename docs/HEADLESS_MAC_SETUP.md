@@ -1,6 +1,6 @@
 # Headless Mac Mini Setup Guide
 
-Complete guide for running a Mac Mini (M1) as a headless server with VNC remote access, based on real troubleshooting (December 2025).
+Complete guide for running an Apple Silicon Mac Mini as a headless server with VNC remote access, based on real troubleshooting.
 
 ## Working Configuration
 
@@ -224,4 +224,4 @@ ssh user@192.168.x.x
 6. When keyboard breaks, **restart your client Mac first**
 7. Keep **Tailscale** installed (may help with permissions)
 
-This configuration is stable for VoiceOver accessibility testing on a headless Mac Mini M4.
+This configuration is stable for VoiceOver accessibility testing on a headless Apple Silicon Mac Mini.
