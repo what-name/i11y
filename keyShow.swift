@@ -2,8 +2,8 @@ import Cocoa
 import Foundation
 
 // KeyShow: Displays keyboard commands captured from osascript shim
-// Reads from: /tmp/keyshow_commands.pipe
-// For legal evidence: Proves actual keyboard events, not DOM manipulation
+// Reads from: /tmp/keyshow_commands.txt
+// Visualizes actual keyboard events during screen-reader sessions
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
