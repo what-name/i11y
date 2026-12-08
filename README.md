@@ -155,10 +155,9 @@ TASK="Add MacBook Pro to bag" MAX_STEPS="50" bun run audit
 # Optional rebuild (required on Intel Macs)
 swiftc keyShow.swift -o KeyShow
 
-# Install osascript shim
+# Install osascript shim (the guidepup fork already invokes "osascript" from PATH)
 chmod +x osascript-shim.sh
-sudo ln -sf "$(pwd)/osascript-shim.sh" /usr/local/bin/osascript
-sed -i '' 's|"/usr/bin/osascript"|"osascript"|g' node_modules/@guidepup/guidepup/lib/macOS/runAppleScript.js
+ln -sf "$(pwd)/osascript-shim.sh" /usr/local/bin/osascript
 
 # Terminal 1: start overlay
 ./KeyShow
@@ -191,12 +190,14 @@ and then walk me through any remaining macOS VoiceOver permissions needed for `b
 | `LLM_API_KEY` | OpenAI-compatible API key (`OPENROUTER_API_KEY` also accepted) | Required for `audit` |
 | `LLM_BASE_URL` | Chat completions API base URL | `https://openrouter.ai/api/v1` |
 | `MODEL_ID` | Model slug | `deepseek/deepseek-v4.1-flash` |
+| `LLM_PROVIDER` | Optional comma-separated OpenRouter provider pin (e.g. `coreweave/fp8`) | — |
 | `AUDIT_URL` | Target URL | `https://example.com` |
 | `AUDIT_MODE` | `audit` or `defense` (task-completion mode) | `audit` |
 | `AUDIT_GOAL` | `explore`, `checkout`, `login`, `form`, `search`, `test_commands` | `explore` |
 | `TASK` | Specific task to complete (required when `AUDIT_MODE=defense`) | — |
 | `SITE_CONTEXT` | Optional plain-text context about the target site | — |
 | `MAX_STEPS` | Step budget | `100` |
+| `COMPRESS_VIDEO` | Set to `false` to keep uncompressed `.mov` screen recording | `true` |
 | `VO_REPEAT_KEY` | Initial VoiceOver repeat-phrase key combo | `Control+Option+z` |
 
 ---
